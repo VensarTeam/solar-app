@@ -4,13 +4,14 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { Image as HeroImage } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, FadeIn, FadeInUp, useReducedMotion } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { BrandLogoRow } from '@/components/ui/brand-logo-row';
 import { BlinkCamera, blinkCameraAvailable, removeBlinkPhoto, type CameraStatus } from '@/components/ui/blink-camera';
+import { EmailOtpSheet } from '@/components/ui/email-otp-sheet';
 import { SolarField } from '@/components/ui/solar-field';
 import { WelcomeActionButton } from '@/components/ui/welcome-action-button';
 import { Brand, Colors, Fonts, Gradients, Radius, Spacing, WelcomeColors } from '@/constants/theme';
@@ -33,7 +34,7 @@ function AuthHeader({ eyebrow, title, description, centered = false }: { eyebrow
   );
 }
 
-export function LoginScreen({ onVerified }: { onVerified: (verification: Verification) => void }) {
+export function LoginScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
@@ -45,16 +46,22 @@ export function LoginScreen({ onVerified }: { onVerified: (verification: Verific
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [challenge, setChallenge] = useState<Verification | null>(null);
+  const [showOtp, setShowOtp] = useState(false);
 
   async function submit() {
     if (busy) return;
     if (!/^[0-9]{10}$/.test(mobile)) { setError('Enter your registered 10-digit mobile number.'); return; }
     if (password.length < 6) { setError('Enter your password (at least 6 characters).'); return; }
+    Keyboard.dismiss();
     setError(''); setBusy(true);
     try {
-      const verification = await login(mobile, password);
-      if (verification.requiredVerification !== 'face' || !verification.verificationToken) throw new Error('The mobile verification step is unavailable.');
-      onVerified(verification);
+      const verification = await login(mobile, password, 'email_otp');
+      if (verification.requiredVerification !== 'email_otp' || !verification.verificationToken) {
+        throw new Error('Email verification is unavailable. Please try again.');
+      }
+      setChallenge(verification);
+      setShowOtp(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Sign in failed. Please try again.');
     } finally { setBusy(false); }
@@ -125,6 +132,9 @@ export function LoginScreen({ onVerified }: { onVerified: (verification: Verific
           </View>
         </View>
       </ScrollView>
+      {challenge && <EmailOtpSheet key={challenge.verificationToken}
+        verification={challenge} presented={showOtp}
+        onDismiss={() => setShowOtp(false)} onVerified={onSignedIn} />}
     </KeyboardAvoidingView>
   );
 }

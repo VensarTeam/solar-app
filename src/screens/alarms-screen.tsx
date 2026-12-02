@@ -1,0 +1,373 @@
+import { BottomSheet, RNHostView } from '@expo/ui';
+import { DateTimePicker } from '@expo/ui/community/datetime-picker';
+import { MenuView } from '@expo/ui/community/menu';
+import {
+  Bell1Stroke, Bolt2Stroke, Buildings1Stroke, CalendarDaysStroke, ChevronDownStroke,
+  ChevronRightStroke, Plug1Stroke, Search1Stroke, SlidersHorizontalSquare2Stroke, XmarkStroke,
+} from '@lineiconshq/free-icons';
+import { Lineicons } from '@lineiconshq/react-native-lineicons';
+import { useIsFocused } from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { ThemedText } from '@/components/themed-text';
+import { MonitoringHeader } from '@/components/ui/monitoring-header';
+import { SolarCard } from '@/components/ui/solar-card';
+import { SolarField } from '@/components/ui/solar-field';
+import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
+import { Colors, DashboardSurface, Radius, Spacing } from '@/constants/theme';
+import { useMonitoringData } from '@/hooks/use-monitoring-data';
+import { useTheme } from '@/hooks/use-theme';
+import { alarmSeverities, alarmStatuses, filterAlarmEvents, recentAlarmRange, type AlarmEvent,
+  type AlarmRange, type AlarmSeverity, type AlarmStatus } from '@/services/alarms';
+import type { MonitoringClient, Site } from '@/services/monitoring';
+
+const ALARM_POLL_MS = 15_000;
+const ALARM_RESULT_LIMIT = 500;
+const statusTones = { Active: 'danger', Acknowledged: 'info', Resolved: 'success' } as const;
+const statusCountKeys = { Active: 'active', Acknowledged: 'acknowledged', Resolved: 'resolved' } as const;
+const severityTones: Record<AlarmSeverity, StatusTone> = { Critical: 'danger', High: 'warning', Medium: 'info', Low: 'neutral' };
+const dateLabel = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+const eventTime = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
+});
+
+function displayTime(value?: string | null) {
+  return value && Number.isFinite(Date.parse(value)) ? `${eventTime.format(new Date(value))} IST` : '—';
+}
+
+function pickerDate(key: string) {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Date(year, month - 1, day, 12);
+}
+
+function pickerKey(date: Date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part) => String(part).padStart(2, '0')).join('-');
+}
+
+type Icon = ComponentProps<typeof Lineicons>['icon'];
+
+function FilterMenu({ title, value, options, icon, onChange }: {
+  title: string; value: string; options: { id: string; title: string }[]; icon: Icon; onChange: (value: string) => void;
+}) {
+  const theme = useTheme();
+  const selectedLabel = options.find(({ id }) => id === value)?.title ?? value;
+  return (
+    <MenuView title={title} style={styles.grow}
+      actions={options.map((option) => ({ ...option, state: option.id === value ? 'on' : 'off' }))}
+      onPressAction={({ nativeEvent }) => onChange(nativeEvent.event)}>
+      <View accessible accessibilityRole="button" accessibilityLabel={`${title}, ${selectedLabel}`}
+        style={[styles.filter, styles.filterOutline, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        <Lineicons icon={icon} size={16} strokeWidth={1.8} color={theme.primary} />
+        <ThemedText variant="labelStrong" numberOfLines={1} style={styles.grow}>
+          {selectedLabel}
+        </ThemedText>
+        <Lineicons icon={ChevronDownStroke} size={14} strokeWidth={1.8} color={theme.textSecondary} />
+      </View>
+    </MenuView>
+  );
+}
+
+function DateRangeFields({ range, today, onChange }: { range: AlarmRange; today: string; onChange: (range: AlarmRange) => void }) {
+  const theme = useTheme();
+  const [editing, setEditing] = useState<keyof AlarmRange | null>(null);
+  return (
+    <View style={styles.filterRow}>
+      {(['from', 'to'] as const).map((field) => (
+        <View key={field} style={styles.grow}>
+          <ThemedText variant="caption">{field === 'from' ? 'From date' : 'To date'}</ThemedText>
+          {Platform.OS === 'android' && <Pressable accessibilityRole="button" onPress={() => setEditing(field)}
+            style={[styles.filter, { backgroundColor: theme.monitoringCanvas }]}>
+            <ThemedText variant="labelStrong">{dateLabel.format(new Date(`${range[field]}T12:00:00+05:30`))}</ThemedText>
+          </Pressable>}
+          {(Platform.OS === 'ios' || editing === field) && <DateTimePicker value={pickerDate(range[field])}
+            display={Platform.OS === 'ios' ? 'compact' : 'default'} locale="en_IN"
+            accentColor={theme.primary} themeVariant={theme === Colors.light ? 'light' : 'dark'}
+            minimumDate={field === 'to' ? pickerDate(range.from) : undefined}
+            maximumDate={pickerDate(field === 'from' ? range.to : today)}
+            onDismiss={() => setEditing(null)}
+            onValueChange={(_, date) => {
+              setEditing(null);
+              const next = { ...range, [field]: pickerKey(date) };
+              if (next.from <= next.to && next.to <= today) onChange(next);
+            }} />}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function AlarmCard({ event, onOpen }: { event: AlarmEvent; onOpen: () => void }) {
+  const theme = useTheme();
+  const critical = event.severity === 'Critical';
+  return (
+    <Pressable accessibilityRole="button" accessibilityHint="Shows alarm details"
+      onPress={onOpen} style={({ pressed }) => [styles.rowSpace, pressed && styles.pressed]}>
+      <SolarCard style={[styles.card, critical && { borderStartColor: theme.danger, borderStartWidth: 3 }]}>
+        <View style={styles.cardRow}>
+          <View style={[styles.iconTile, { backgroundColor: critical ? theme.dangerSoft : theme.infoSoft }]}>
+            <Lineicons icon={event.category === 'grid' ? Bolt2Stroke : Bell1Stroke} size={19} strokeWidth={1.8}
+              color={critical ? theme.danger : theme.primary} />
+          </View>
+          <View style={styles.grow}>
+            <ThemedText variant="bodyStrong">{event.name}</ThemedText>
+            <ThemedText variant="caption">{event.inverterId || event.inverter} · Code {event.alarmCode}</ThemedText>
+          </View>
+          <Lineicons icon={ChevronRightStroke} size={16} strokeWidth={1.8} color={theme.textSecondary} />
+        </View>
+        <View style={styles.cardRow}>
+          <StatusBadge label={event.status} tone={statusTones[event.status]} />
+          <StatusBadge label={event.severity} tone={severityTones[event.severity]} />
+        </View>
+        <ThemedText variant="caption">{displayTime(event.startedAt)}</ThemedText>
+      </SolarCard>
+    </Pressable>
+  );
+}
+
+function AlarmDetails({ event, onClose }: { event: AlarmEvent; onClose: () => void }) {
+  const theme = useTheme();
+  const details = [
+    ['Inverter', event.inverterId || event.inverter],
+    ['Alarm code', String(event.alarmCode)],
+    ['Work state', event.workStateLabel],
+    ['Opened', displayTime(event.startedAt)],
+    ['Duration', event.duration],
+    ['Acknowledged', event.acknowledgedAt ? displayTime(event.acknowledgedAt) : null],
+    ['Acknowledged by', event.acknowledgedByName],
+    ['Resolved', event.endedAt ? displayTime(event.endedAt) : null],
+  ];
+
+  return (
+    <BottomSheet isPresented onDismiss={onClose} containerColor={theme.backgroundElement}
+      contentPadding={{ top: Spacing.three, bottom: Spacing.three, left: Spacing.comfortable, right: Spacing.comfortable }}>
+      <RNHostView matchContents={{ vertical: true }}>
+        <View style={styles.group}>
+          <View style={styles.cardRow}>
+            <ThemedText variant="heading" accessibilityRole="header" style={styles.grow}>{event.name}</ThemedText>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close alarm details" onPress={onClose} style={styles.iconButton}>
+              <Lineicons icon={XmarkStroke} size={20} strokeWidth={1.8} color={theme.primary} />
+            </Pressable>
+          </View>
+          <View style={styles.cardRow}>
+            <StatusBadge label={event.status} tone={statusTones[event.status]} />
+            <StatusBadge label={event.severity} tone={severityTones[event.severity]} />
+          </View>
+          <View>
+            {details.map(([label, value]) => value && <View key={label} style={[styles.detailRow, { borderColor: theme.border }]}>
+              <ThemedText variant="caption" style={styles.grow}>{label}</ThemedText>
+              <ThemedText variant="labelStrong" style={styles.detailValue}>{value}</ThemedText>
+            </View>)}
+          </View>
+        </View>
+      </RNHostView>
+    </BottomSheet>
+  );
+}
+
+export function AlarmsScreen({ client, projects, projectsError, retryProjects }: {
+  client: MonitoringClient; projects?: Site[]; projectsError?: string; retryProjects: () => Promise<void>;
+}) {
+  const theme = useTheme();
+  const focused = useIsFocused();
+  const [projectId, setProjectId] = useState('');
+  const selected = projects?.find(({ id }) => id === projectId) ?? projects?.[0];
+  const selectedId = selected?.id;
+  const defaultRange = recentAlarmRange();
+  const [range, setRange] = useState<AlarmRange | null>(null);
+  const [customDates, setCustomDates] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<AlarmStatus | null>(null);
+  const [severity, setSeverity] = useState<AlarmSeverity | null>(null);
+  const [inverter, setInverter] = useState('');
+  const [openEvent, setOpenEvent] = useState<AlarmEvent | null>(null);
+  const { from, to } = range ?? defaultRange;
+  const scope = `${selectedId ?? ''}/${from}/${to}`;
+  const load = useCallback(async (signal: AbortSignal) => {
+    if (!selectedId) throw new Error('Select a project.');
+    return { scope, snapshot: await client.alarms(selectedId, { from, to }, signal) };
+  }, [client, from, scope, selectedId, to]);
+  const resource = useMonitoringData(load, focused && Boolean(selectedId), ALARM_POLL_MS);
+  const snapshot = resource.data?.scope === scope ? resource.data.snapshot : undefined;
+  const events = snapshot?.events ?? [];
+  const filtered = filterAlarmEvents(events, { query, status, severity, inverter });
+  const inverterOptions = [...new Set([inverter, ...events.map(({ inverterId }) => inverterId)].filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const hasFilters = Boolean(query || status || severity || inverter || range || customDates);
+  const advancedCount = Number(Boolean(range)) + Number(Boolean(inverter)) + Number(Boolean(severity));
+  const dateOptions = [
+    { id: 'recent', title: 'Last 2 days' },
+    { id: 'today', title: 'Today' },
+    { id: 'week', title: 'Last 7 days' },
+    { id: 'custom', title: 'Custom range' },
+  ];
+  const dateChoice = customDates ? 'custom' : !range ? 'recent' : from === to ? 'today' : 'week';
+  const activeAlarm = openEvent && (events.find(({ id }) => id === openEvent.id) ?? openEvent);
+
+  function resetFilters() {
+    setQuery('');
+    setStatus(null);
+    setSeverity(null);
+    setInverter('');
+    setRange(null);
+    setCustomDates(false);
+    Keyboard.dismiss();
+  }
+
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
+      <StatusBar style={theme === Colors.light ? 'dark' : 'light'} />
+      <FlatList data={filtered} keyExtractor={({ id }) => id}
+        showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        renderItem={({ item }) => <AlarmCard event={item} onOpen={() => { Keyboard.dismiss(); setOpenEvent(item); }} />}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={<>
+          <MonitoringHeader title="Alarms" subtitle="Inverter alarm activity" />
+          <View style={[styles.content, styles.listHeader]}>
+            {selected && <>
+              <View style={styles.filterRow}>
+                <FilterMenu title="Project" value={selected.id} icon={Buildings1Stroke}
+                  options={projects?.map((site) => ({ id: site.id, title: site.shortName || site.name })) ?? []}
+                  onChange={(id) => { setProjectId(id); setInverter(''); }} />
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFilters }}
+                  onPress={() => { Keyboard.dismiss(); setShowFilters((visible) => !visible); }}
+                  style={({ pressed }) => [styles.filter, styles.filterToggle, {
+                    backgroundColor: showFilters || advancedCount ? theme.infoSoft : theme.backgroundElement,
+                    borderColor: showFilters || advancedCount ? theme.primary : theme.border,
+                  }, pressed && styles.pressed]}>
+                  <Lineicons icon={SlidersHorizontalSquare2Stroke} size={16} strokeWidth={1.8} color={theme.primary} />
+                  <ThemedText variant="labelStrong" themeColor="primary">
+                    {advancedCount ? `Filters (${advancedCount})` : 'Filters'}
+                  </ThemedText>
+                </Pressable>
+              </View>
+              {showFilters && <SolarCard style={styles.filterCard}>
+                <View style={styles.filterRow}>
+                  <FilterMenu title="Date range (IST)" value={dateChoice} icon={CalendarDaysStroke} options={dateOptions}
+                    onChange={(choice) => {
+                      setCustomDates(choice === 'custom');
+                      setInverter('');
+                      if (choice !== 'custom') setRange(choice === 'recent' ? null : recentAlarmRange(choice === 'today' ? 1 : 7));
+                    }} />
+                  <FilterMenu title="Inverter" value={inverter} icon={Plug1Stroke}
+                    options={[{ id: '', title: 'All inverters' }, ...inverterOptions.map((id) => ({ id, title: id }))]}
+                    onChange={setInverter} />
+                </View>
+                {customDates && <DateRangeFields range={{ from, to }} today={defaultRange.to}
+                  onChange={(next) => { setRange(next); setInverter(''); }} />}
+                <View>
+                  <ThemedText variant="labelStrong">Severity</ThemedText>
+                  <View style={styles.legend}>
+                    {alarmSeverities.map((label) => {
+                      const tone = severityTones[label];
+                      return (
+                        <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: severity === label }}
+                          onPress={() => setSeverity(severity === label ? null : label)}
+                          style={[styles.legendHit, { borderColor: severity === label ? theme.primary : 'transparent' }]}>
+                          <StatusBadge label={label} tone={tone} style={styles.legendBadge} />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </SolarCard>}
+            </>}
+            {selected && <>
+              <View style={styles.statusGrid}>
+                {alarmStatuses.map((label) => {
+                  const tone = statusTones[label];
+                  const count = snapshot?.counts[statusCountKeys[label]];
+                  return (
+                    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: status === label }}
+                      onPress={() => setStatus(status === label ? null : label)}
+                      style={({ pressed }) => [styles.statusTile, { backgroundColor: theme[`${tone}Soft`],
+                        borderColor: status === label ? theme[tone] : 'transparent' }, pressed && styles.pressed]}>
+                      <ThemedText variant="bodyStrong" themeColor={tone}>{count ?? '—'}</ThemedText>
+                      <ThemedText variant="caption" themeColor={tone}>{label}</ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <SolarField label="Search alarms" hideLabel containerStyle={styles.search}
+                placeholder="Search alarms, inverters, or codes" icon={Search1Stroke} value={query}
+                onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} returnKeyType="search"
+                trailing={query ? <Pressable accessibilityRole="button" accessibilityLabel="Clear alarm search"
+                  onPress={() => setQuery('')} style={styles.iconButton}>
+                  <Lineicons icon={XmarkStroke} size={17} strokeWidth={1.8} color={theme.textSecondary} />
+                </Pressable> : undefined} />
+              <View style={styles.cardRow}>
+                <View style={styles.grow}>
+                  <ThemedText variant="heading" accessibilityRole="header">Alarm activity</ThemedText>
+                  {snapshot && <ThemedText variant="caption">
+                    {filtered.length} of {events.length} events · {dateLabel.format(new Date(`${from}T12:00:00+05:30`))} – {dateLabel.format(new Date(`${to}T12:00:00+05:30`))} IST
+                  </ThemedText>}
+                </View>
+                {hasFilters && <Pressable accessibilityRole="button" onPress={resetFilters} style={styles.iconButton}>
+                  <ThemedText variant="labelStrong" themeColor="primary">Reset</ThemedText>
+                </Pressable>}
+              </View>
+              {events.length >= ALARM_RESULT_LIMIT && <ThemedText variant="caption">
+                Showing up to {ALARM_RESULT_LIMIT} events. Narrow the date range to search a smaller set.
+              </ThemedText>}
+            </>}
+            {(resource.error || (!selected && projectsError)) && <SolarCard style={styles.cardRow}>
+              <View style={styles.grow}>
+                <ThemedText variant="labelStrong">{snapshot ? 'Could not refresh alarms' : 'Could not load alarms'}</ThemedText>
+                <ThemedText variant="caption">{selected ? resource.error : projectsError}</ThemedText>
+              </View>
+              <Pressable accessibilityRole="button" style={styles.iconButton}
+                onPress={selected ? resource.refresh : retryProjects}>
+                <ThemedText variant="labelStrong" themeColor="primary">Retry</ThemedText>
+              </Pressable>
+            </SolarCard>}
+          </View>
+        </>}
+        ListEmptyComponent={<View style={styles.content}>
+          {(!selected ? !projects && !projectsError : !snapshot && !resource.error)
+            ? <ActivityIndicator accessibilityLabel="Loading alarms" color={theme.primary} />
+            : !selected ? projects && <SolarCard><ThemedText variant="labelStrong">No projects assigned</ThemedText></SolarCard>
+              : snapshot && <SolarCard>
+                <ThemedText variant="labelStrong">{events.length > 0 ? 'No matching alarms' : 'No alarms in this date range'}</ThemedText>
+                <ThemedText variant="caption">{events.length > 0 ? 'Try another search or clear a filter.' : 'Select a different date range to check earlier activity.'}</ThemedText>
+              </SolarCard>}
+        </View>}
+      />
+      {activeAlarm && focused && <AlarmDetails event={activeAlarm} onClose={() => setOpenEvent(null)} />}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  frame: { flex: 1 },
+  list: { paddingBottom: Spacing.five },
+  content: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable },
+  group: { gap: Spacing.compact, paddingVertical: Spacing.three },
+  listHeader: { gap: Spacing.two, paddingTop: Spacing.compact, paddingBottom: Spacing.two },
+  filterOutline: { borderWidth: StyleSheet.hairlineWidth },
+  filterToggle: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: Spacing.compact },
+  search: { minHeight: 48 },
+  grow: { flex: 1, minWidth: 0 },
+  filterCard: { gap: Spacing.two, padding: Spacing.compact },
+  filterRow: { flexDirection: 'row', gap: Spacing.two },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44,
+    paddingHorizontal: Spacing.two, borderRadius: Radius.medium },
+  rowSpace: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable, paddingBottom: Spacing.two },
+  card: { gap: Spacing.two, borderRadius: DashboardSurface.radius, borderWidth: StyleSheet.hairlineWidth },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  iconTile: { width: 38, height: 38, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
+  statusGrid: { flexDirection: 'row', gap: Spacing.two },
+  statusTile: { flex: 1, borderRadius: Radius.large, minHeight: 48, justifyContent: 'center',
+    paddingVertical: Spacing.one, paddingHorizontal: Spacing.two, borderWidth: 1 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.half },
+  legendHit: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: Radius.pill },
+  legendBadge: { paddingHorizontal: Spacing.two },
+  iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  detailRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: Spacing.two },
+  detailValue: { maxWidth: '62%', textAlign: 'right' },
+  pressed: { opacity: 0.68 },
+});

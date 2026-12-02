@@ -11,6 +11,7 @@ export function useMonitoringData<T>(
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
   const request = useRef<AbortController | null>(null);
+  const hasLoaded = useRef(false);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => setActive(state === 'active'));
@@ -21,10 +22,11 @@ export function useMonitoringData<T>(
     if (!focused || !active || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true);
+    if (!hasLoaded.current) setLoading(true);
     try {
       const result = await load(controller.signal);
       if (!controller.signal.aborted) {
+        hasLoaded.current = true;
         setData(result);
         setError(undefined);
       }

@@ -8,6 +8,7 @@ import { useTheme } from '@/hooks/use-theme';
 
 type Props = TextInputProps & {
   label: string;
+  hideLabel?: boolean;
   hint?: string;
   error?: string;
   icon?: LineiconsProps['icon'];
@@ -16,7 +17,7 @@ type Props = TextInputProps & {
   tone?: 'default' | 'welcome';
 };
 
-export function SolarField({ label, hint, error, icon, trailing, containerStyle, tone = 'default', style, onFocus, onBlur, ...props }: Props) {
+export function SolarField({ label, hideLabel = false, hint, error, icon, trailing, containerStyle, tone = 'default', style, onFocus, onBlur, ...props }: Props) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   const isWelcome = tone === 'welcome';
@@ -25,7 +26,7 @@ export function SolarField({ label, hint, error, icon, trailing, containerStyle,
   const primary = isWelcome ? WelcomeColors.action : theme.primary;
   return (
     <View style={{ gap: Spacing.two }}>
-      <ThemedText variant="labelStrong" style={{ color: ink }}>{label}</ThemedText>
+      {!hideLabel && <ThemedText variant="labelStrong" style={{ color: ink }}>{label}</ThemedText>}
       <View style={[{
         minHeight: 54, flexDirection: 'row', alignItems: 'center',
         backgroundColor: isWelcome ? WelcomeColors.fieldSurface : theme.backgroundElement,

@@ -1,32 +1,34 @@
+import { View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Buildings1Stroke, DashboardSquare1Stroke, User4Stroke } from '@lineiconshq/free-icons';
+import { Bell1Stroke, Buildings1Stroke, DashboardSquare1Stroke, User4Stroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, type LinkingOptions, type NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Colors, Fonts, Typography, WelcomeColors } from '@/constants/theme';
+import { Colors, Fonts, Radius, Typography, WelcomeColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
+import { AlarmsScreen } from '@/screens/alarms-screen';
 import { AccountScreen, PortfolioScreen, SiteScreen } from '@/screens/monitoring-screens';
 import { createMonitoringClient, POLL_MS, type MonitoringClient, type Site } from '@/services/monitoring';
-import { FaceVerificationScreen, LoginScreen } from '@/screens/auth-screens';
+import { LoginScreen } from '@/screens/auth-screens';
 import { OnboardingScreen, WelcomeSplashScreen } from '@/screens/welcome-screen';
-import { hasSeenOnboarding, loadSession, markOnboardingSeen, refreshSession, saveSession, type Session, type Verification } from '@/services/auth';
+import { hasSeenOnboarding, loadSession, markOnboardingSeen, refreshSession, saveSession, type Session } from '@/services/auth';
 
-type RootTabParamList = { Overview: undefined; Sites: undefined; Account: undefined };
+type RootTabParamList = { Overview: undefined; Sites: undefined; Alarms: undefined; Account: undefined };
 type MonitoringStackParamList = { Portfolio: NavigatorScreenParams<RootTabParamList> | undefined; Site: { site: Site } };
-type RootStackParamList = { Splash: undefined; Onboarding: undefined; Login: undefined; Face: undefined; Main: NavigatorScreenParams<MonitoringStackParamList> | undefined };
+type RootStackParamList = { Splash: undefined; Onboarding: undefined; Login: undefined; Main: NavigatorScreenParams<MonitoringStackParamList> | undefined };
 type Phase = keyof RootStackParamList;
 
 const Tabs = createBottomTabNavigator<RootTabParamList>();
 const MonitoringStack = createNativeStackNavigator<MonitoringStackParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const tabIcons = { Overview: DashboardSquare1Stroke, Sites: Buildings1Stroke, Account: User4Stroke };
+const tabIcons = { Overview: DashboardSquare1Stroke, Sites: Buildings1Stroke, Alarms: Bell1Stroke, Account: User4Stroke };
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: [Linking.createURL('/')],
-  config: { screens: { Main: { screens: { Portfolio: { screens: { Overview: '', Sites: 'sites', Account: 'account' } } } } } },
+  config: { screens: { Main: { screens: { Portfolio: { screens: { Overview: '', Sites: 'sites', Alarms: 'alarms', Account: 'account' } } } } } },
 };
 
 function PortfolioTabs({ navigation, client, user, onSignOut }: {
@@ -48,10 +50,23 @@ function PortfolioTabs({ navigation, client, user, onSignOut }: {
       tabBarInactiveTintColor: theme.textSecondary,
       tabBarStyle: { backgroundColor: theme.backgroundElement, borderTopColor: theme.border },
       tabBarLabelStyle: { fontFamily: Fonts.medium, fontSize: Typography.caption.fontSize },
-      tabBarIcon: ({ color, size }) => <Lineicons icon={tabIcons[route.name]} size={size} color={color} strokeWidth={1.8} />,
+      tabBarIcon: ({ color, size, focused }) => (
+        <View style={{ width: 52, height: 30, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: focused ? theme.backgroundSelected : 'transparent' }}>
+          <Lineicons icon={tabIcons[route.name]} size={size} color={color} strokeWidth={focused ? 2.2 : 1.7} />
+        </View>
+      ),
     })}>
-      <Tabs.Screen name="Overview">{() => <PortfolioScreen resource={resource} onOpen={open} />}</Tabs.Screen>
+      <Tabs.Screen name="Overview" options={{ tabBarLabel: 'Dashboard' }}>
+        {({ navigation: tabs }) => <PortfolioScreen resource={resource} onOpen={open}
+          onViewProjects={() => tabs.navigate('Sites')} onAccount={() => tabs.navigate('Account')}
+          initials={user.username?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('')} />}
+      </Tabs.Screen>
       <Tabs.Screen name="Sites" options={{ tabBarLabel: 'Projects' }}>{() => <PortfolioScreen resource={resource} onOpen={open} directory />}</Tabs.Screen>
+      <Tabs.Screen name="Alarms">
+        {() => <AlarmsScreen client={client} projects={resource.data?.map(({ site }) => site)}
+          projectsError={resource.error} retryProjects={resource.refresh} />}
+      </Tabs.Screen>
       <Tabs.Screen name="Account">{() => <AccountScreen user={user} onSignOut={onSignOut} />}</Tabs.Screen>
     </Tabs.Navigator>
   );
@@ -83,7 +98,6 @@ export function AppNavigator() {
   const [phase, setPhase] = useState<Phase>('Splash');
   const [destination, setDestination] = useState<Phase | null>(null);
   const [splashDone, setSplashDone] = useState(false);
-  const [verification, setVerification] = useState<Verification | null>(null);
   const [session, setSession] = useState<Session | null>(null);
 
   useEffect(() => {
@@ -115,14 +129,13 @@ export function AppNavigator() {
     void markOnboardingSeen().catch(() => {});
     setPhase('Login');
   }, []);
-  const finishLogin = useCallback((result: Verification) => { setVerification(result); setPhase('Face'); }, []);
-  const finishFace = useCallback((result: Session) => {
+  const finishSignIn = useCallback((result: Session) => {
     setSession(result);
     void saveSession(result).catch(() => {});
     setPhase('Main');
   }, []);
   const signOut = useCallback(() => {
-    setSession(null); setVerification(null); setPhase('Login');
+    setSession(null); setPhase('Login');
   }, []);
 
   return (
@@ -133,8 +146,7 @@ export function AppNavigator() {
       <Stack.Navigator screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: WelcomeColors.canvas } }}>
         {currentPhase === 'Splash' && <Stack.Screen name="Splash">{() => <WelcomeSplashScreen onDone={finishSplash} />}</Stack.Screen>}
         {currentPhase === 'Onboarding' && <Stack.Screen name="Onboarding">{() => <OnboardingScreen onComplete={finishOnboarding} />}</Stack.Screen>}
-        {currentPhase === 'Login' && <Stack.Screen name="Login">{() => <LoginScreen onVerified={finishLogin} />}</Stack.Screen>}
-        {currentPhase === 'Face' && verification && <Stack.Screen name="Face">{() => <FaceVerificationScreen verification={verification} onSuccess={finishFace} onBack={() => setPhase('Login')} />}</Stack.Screen>}
+        {currentPhase === 'Login' && <Stack.Screen name="Login">{() => <LoginScreen onSignedIn={finishSignIn} />}</Stack.Screen>}
         {currentPhase === 'Main' && session && <Stack.Screen name="Main">{() => <MonitoringNavigator session={session} onLogout={signOut} />}</Stack.Screen>}
       </Stack.Navigator>
     </NavigationContainer>

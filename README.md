@@ -1,7 +1,7 @@
 # Vensar Solar mobile app
 
 Expo SDK 58 / React Native app. New users see a branded splash, three swipeable
-onboarding pages, and sign in. Mobile sign in uses the backend's password → face photo flow.
+onboarding pages, and sign in. Mobile sign in verifies the password, then checks a six-digit code sent to the account email.
 After sign-in, the app shows a read-only portfolio overview, the user's sites,
 and their account. Each site opens its generation history, inverter readings,
 grid readings, and weather.
@@ -22,12 +22,9 @@ Open in Expo Go or an emulator. Mobile screens are checked on iOS and Android.
 Auth and monitoring requests default to the same development API as the website:
 `https://solar-energy.vensar.in/dev/v1`. Set `EXPO_PUBLIC_API_BASE_URL` to use
 another environment. On device, enter a registered 10-digit mobile number and
-password, then center your face and blink once. The front camera takes the photo
-automatically and submits it for backend face verification. The app keeps
-the session in SecureStore and refreshes it at launch or when an API rejects an expired access token. Onboarding is shown once.
-Blink capture needs a rebuilt native app and a physical device with a front
-camera. The blink triggers the shutter on the device. The backend verifies the
-resulting still photo.
+password, then enter the email code. The app keeps the session in SecureStore
+and refreshes it at launch or when an API rejects an expired access token.
+Onboarding is shown once. Use an account with a configured email address.
 
 Navigation uses React Navigation. The generated `ios/` and `android/` projects
 are intentionally not ignored, so they can be committed and edited in Xcode

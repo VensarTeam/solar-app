@@ -1,3 +1,4 @@
+import type { AlarmRange, AlarmSnapshot } from './alarms';
 import { ApiError, logout, refreshSession, request, saveSession, type Session } from './auth';
 
 type PermissionSite = { id: string; name: string; shortName: string };
@@ -51,7 +52,7 @@ export type SiteReading = { site: Site; meter: Meter | null; failed: boolean };
 type WeatherTile = { label: string; value: string; unit: string };
 export type PlantSummary = {
   sources: { meter: string; weather: string };
-  kpis: { gridVoltageKv: number; gridCurrentA: number; gridFrequencyHz: number };
+  kpis: { activePowerMw?: number; gridVoltageKv: number; gridCurrentA: number; gridFrequencyHz: number };
   weather: WeatherTile[];
   tariff: { pricePerKwh: number };
   energy: { todayMwh: number; yesterdayMwh: number; monthMwh: number; totalMwh: number };
@@ -168,6 +169,10 @@ export function createMonitoringClient(initial: Session) {
       return readings;
     },
     meter,
+    alarms: (id: string, range: AlarmRange, signal: AbortSignal) => {
+      const query = new URLSearchParams({ from: range.from, to: range.to });
+      return get<AlarmSnapshot>(`/telemetry/alarms/${encodeURIComponent(id)}?${query.toString()}`, signal);
+    },
     summary: (id: string, signal: AbortSignal) => get<PlantSummary>(`/dashboard/${encodeURIComponent(id)}/summary`, signal),
     energy: (id: string, signal: AbortSignal, filter: '7' | 'Month' = '7') =>
       get<EnergyHistory>(`/dashboard/${encodeURIComponent(id)}/energy?filter=${filter}`, signal),

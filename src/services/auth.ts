@@ -14,6 +14,7 @@ export type Session = {
 export type Verification = {
   verificationToken: string;
   requiredVerification: 'face' | 'email_otp';
+  maskedEmail?: string;
   user: { id: string; mobile: string };
 };
 
@@ -77,7 +78,16 @@ export async function request<T>(path: string, init: RequestInit, timeoutMs = 15
   const traceFace = path === '/auth/face/verify';
   const headers = new Headers(init.headers);
   const reference = traceFace ? `face-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` : undefined;
-  if (reference) headers.set('X-Request-ID', reference);
+  if (reference) {
+    headers.set('X-Request-ID', reference);
+    if (__DEV__) {
+      console.info(
+        `[face-verification] curl --max-time 60 --request POST '${API_BASE_URL}${path}' ` +
+        `--header 'X-Request-ID: ${reference}' --header 'Authorization: Bearer <REDACTED>' ` +
+        "--form 'faceImage=@/path/to/face.jpg;type=image/jpeg'",
+      );
+    }
+  }
   const started = Date.now();
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -121,11 +131,26 @@ export async function request<T>(path: string, init: RequestInit, timeoutMs = 15
   }
 }
 
-export function login(mobile: string, password: string) {
+export function login(mobile: string, password: string, method: Verification['requiredVerification'] = 'face') {
   return request<Verification>('/auth/login', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-login-channel': 'mobile' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-login-channel': method === 'email_otp' ? 'web' : 'mobile' },
     body: JSON.stringify({ mobile, password }),
+  }, method === 'email_otp' ? 30000 : undefined);
+}
+
+export function verifyEmailOtp(token: string, otp: string, signal?: AbortSignal) {
+  return request<Session>('/auth/email-otp/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ otp }),
+    signal,
   });
+}
+
+export function resendEmailOtp(token: string, signal?: AbortSignal) {
+  return request<{ maskedEmail: string }>('/auth/email-otp/resend', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal,
+  }, 30000);
 }
 
 export async function verifyFace(verificationToken: string, photo: { uri: string; mimeType?: string | null; fileName?: string | null }, signal?: AbortSignal) {

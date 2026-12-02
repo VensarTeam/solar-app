@@ -28,27 +28,48 @@ export const WelcomeColors = {
 /** Quiet gradients used only on the welcome artwork, actions, and featured KPI. */
 export const Gradients = {
   loginStatus: 'linear-gradient(180deg, #FCFAF1BF 0%, #FCFAF18C 25%, #FCFAF100 40%)',
+  otpSheet: 'linear-gradient(155deg, #EDF5FF 0%, #FFFFFF 53%, #FFF9F1 100%)',
   loginSheet: 'linear-gradient(180deg, #EAF5FF8F 0%, #F5FAFFC7 36%, #F8FBFFF2 75%, #FAFCFF 100%)',
   welcomeCanvas: 'linear-gradient(160deg, #FFFFFF 0%, #FBFBFF 55%, #FFFFFF 100%)',
   welcomeHalo: 'linear-gradient(145deg, #E8EEFF 0%, #F1F0FF 58%, #FFF1E9 100%)',
   welcomeAction: 'linear-gradient(115deg, #3584EA 0%, #1767D4 60%, #1559BC 100%)',
   welcomeActionPressed: 'linear-gradient(115deg, #1D65CF 0%, #104FAF 100%)',
-  monitoringSolar: 'linear-gradient(155deg, #FFA357 0%, #FFC68C 53%, #FFF2DF 100%)',
+  monitoringHeader: 'linear-gradient(180deg, #F7FAFC 0%, #F7FAFCFA 27%, #F7FAFC90 48%, #F7FAFC00 78%)',
+  monitoringHeaderDark: 'linear-gradient(180deg, #071724 0%, #071724FA 27%, #0717249A 48%, #07172400 80%)',
+  monitoringBanner: 'linear-gradient(90deg, #ECF2F8 0%, #ECF2F8 32%, #EBF2F9DE 54%, #DDE9F445 100%)',
+  monitoringBannerDark: 'linear-gradient(90deg, #102536 0%, #102536 32%, #102536ED 58%, #10253685 100%)',
+  monitoringSky: 'linear-gradient(180deg, #F7FAFC 0%, #F7F6F1 52%, #F4F6F7 100%)',
+  monitoringFeature: 'linear-gradient(135deg, #FFFCF3 0%, #FFFAEC 54%, #FCEDDA 100%)',
+  monitoringFeatureDark: 'linear-gradient(135deg, #26313A 0%, #292932 58%, #3C3028 100%)',
   solarHeroLight: 'linear-gradient(145deg, #FFF5EC 0%, #FFFDFB 55%, #FFE9D9 100%)',
   solarHeroDark: 'linear-gradient(145deg, #30251F 0%, #362A22 55%, #4A2E22 100%)',
 } as const;
 
 export const MonitoringAccent = {
-  heroText: '#FFFFFF',
-  sunInk: '#582507',
-  sunMuted: '#663C22',
-  sunSurface: '#FFF7EACC',
+  chartLight: ['#308B6B', '#6199DA', '#D79245', '#8A74C1'],
+  chartDark: ['#72CCA3', '#86BBF8', '#F0AB64', '#B7A0ED'],
 } as const;
+
+export const DashboardSurface = {
+  radius: 24,
+  shadow: '0 4px 16px rgba(23, 43, 77, 0.055), 0 1px 3px rgba(23, 43, 77, 0.035)',
+  selectedShadow: '0 1px 4px rgba(23, 43, 77, 0.07)',
+  edge: '#E9EEF1',
+} as const;
+
+export const DashboardTones = {
+  dawn: { light: { tint: '#FFF2D9', border: '#F1D9B5', ink: '#874915', icon: '#FFE5B7' }, dark: { tint: '#30251F', border: '#5E4631', ink: '#FFBD86', icon: '#523621' } },
+  sky: { light: { tint: '#EAF4FF', border: '#D5E6F6', ink: '#225B91', icon: '#D9EAFC' }, dark: { tint: '#11293C', border: '#294D68', ink: '#A2D1FF', icon: '#1F405B' } },
+  indigo: { light: { tint: '#F1EEFF', border: '#E3DDF6', ink: '#55438A', icon: '#E7DFFF' }, dark: { tint: '#252139', border: '#4A4063', ink: '#D0BDF8', icon: '#3C325A' } },
+  sage: { light: { tint: '#EAF6EB', border: '#D3E9D8', ink: '#276349', icon: '#D7EEDF' }, dark: { tint: '#142C27', border: '#2D4F44', ink: '#9ADDC0', icon: '#25463B' } },
+} as const;
+
+export type DashboardTone = keyof typeof DashboardTones;
 
 export const Colors = {
   light: {
     text: '#13263F', textSecondary: '#5D6E86', textInverse: '#FFFFFF',
-    monitoringCanvas: '#FCF8F4',
+    monitoringCanvas: '#F4F6F7',
     background: '#FFFFFF', backgroundElement: '#FFFFFF',
     backgroundSelected: '#EAF3FF', border: '#DFE7F0',
     primary: Brand.navy, primaryPressed: Brand.navyDeep, onPrimary: '#FFFFFF',
@@ -95,6 +116,7 @@ export const Typography = {
   label: { fontFamily: Fonts.medium, fontSize: 14, lineHeight: 20 },
   labelStrong: { fontFamily: Fonts.semibold, fontSize: 14, lineHeight: 20 },
   caption: { fontFamily: Fonts.regular, fontSize: 12, lineHeight: 16 },
+  tileMetric: { fontFamily: Fonts.semibold, fontSize: 23, lineHeight: 28, fontVariant: ['tabular-nums'] as ['tabular-nums'] },
   heroMetric: { fontFamily: Fonts.bold, fontSize: 46, lineHeight: 52, fontVariant: ['tabular-nums'] as ['tabular-nums'] },
   metric: { fontFamily: Fonts.semibold, fontSize: 30, lineHeight: 36, fontVariant: ['tabular-nums'] as ['tabular-nums'] },
 } as const;
