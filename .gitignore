@@ -13,15 +13,34 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
+# Expo's bundled debug key is required by the checked-in Gradle config.
+!/android/app/debug.keystore
+*.apk
+*.aab
+*.ipa
+*.xcarchive/
+credentials.json
 *.p8
 *.p12
 *.key
 *.mobileprovision
+*.provisionprofile
+
+# Native module build output
+/modules/**/build/
+/modules/**/.gradle/
+/modules/**/.cxx/
+/modules/**/.kotlin/
+DerivedData/
+xcuserdata/
+*.xcuserstate
 
 # Metro
 .metro-health-check*
 
 # debug
+*.log
 npm-debug.*
 yarn-debug.*
 yarn-error.*
@@ -31,13 +50,17 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Personal editor workspace
+/SolarApp.code-workspace
 
 # typescript
 *.tsbuildinfo
 
 example
 
-# generated native folders
-/ios
-/android
+# ios/ and android/ are intentionally tracked after prebuild.
