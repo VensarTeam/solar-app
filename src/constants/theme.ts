@@ -27,7 +27,8 @@ export const WelcomeColors = {
 
 /** Quiet gradients used only on the welcome artwork, actions, and featured KPI. */
 export const Gradients = {
-  loginStatus: 'linear-gradient(180deg, #FCFAF1BF 0%, #FCFAF18C 25%, #FCFAF100 40%)',
+  loginSky: 'linear-gradient(180deg, #F0F6FB 0%, #F5F8FDEB 17%, #FFF8EDE0 33%, #FFF5E857 43%, #FFF5E800 52%)',
+  loginHorizon: 'linear-gradient(180deg, #10263F00 52%, #10263F20 74%, #10263F44 100%)',
   otpSheet: 'linear-gradient(155deg, #EDF5FF 0%, #FFFFFF 53%, #FFF9F1 100%)',
   loginSheet: 'linear-gradient(180deg, #EAF5FF8F 0%, #F5FAFFC7 36%, #F8FBFFF2 75%, #FAFCFF 100%)',
   welcomeCanvas: 'linear-gradient(160deg, #FFFFFF 0%, #FBFBFF 55%, #FFFFFF 100%)',

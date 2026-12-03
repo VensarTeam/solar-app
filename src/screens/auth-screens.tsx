@@ -14,7 +14,7 @@ import { BlinkCamera, blinkCameraAvailable, removeBlinkPhoto, type CameraStatus 
 import { EmailOtpSheet } from '@/components/ui/email-otp-sheet';
 import { SolarField } from '@/components/ui/solar-field';
 import { WelcomeActionButton } from '@/components/ui/welcome-action-button';
-import { Brand, Colors, Fonts, Gradients, Radius, Spacing, WelcomeColors } from '@/constants/theme';
+import { Brand, Colors, Fonts, Gradients, Radius, Spacing, Typography, WelcomeColors } from '@/constants/theme';
 import { ApiError, ApiTransportError, login, verifyFace, type Session, type Verification } from '@/services/auth';
 
 const artEntrance = FadeInUp.duration(300).easing(Easing.bezier(0.23, 1, 0.32, 1));
@@ -39,7 +39,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (session: Session) => 
   const { height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const compact = height < 740;
-  const heroHeight = Math.max(insets.top + 158, Math.min(370, Math.round(height * 0.40)));
+  const heroHeight = Math.max(insets.top + 206, Math.min(386, Math.round(height * (compact ? 0.39 : 0.43))));
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
@@ -70,22 +70,26 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (session: Session) => 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: WelcomeColors.surface }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
-        <View style={[loginStyles.photoFrame, { height: heroHeight + 202 }]}>
-          <HeroImage source={loginBackground} contentFit="cover" contentPosition="center" accessible={false} style={loginStyles.photo} />
-          <View pointerEvents="none" style={loginStyles.statusScrim} />
+        <View style={[loginStyles.photoFrame, { height: heroHeight + 122 }]}>
+          <HeroImage source={loginBackground} contentFit="cover" contentPosition="top center" accessible={false} style={StyleSheet.absoluteFill} />
+          <View pointerEvents="none" style={loginStyles.skyWash} />
+          <View pointerEvents="none" style={loginStyles.horizonWash} />
         </View>
       </BlurTargetView>
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
         <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', flexGrow: 1 }}>
           <View style={[loginStyles.hero, {
             minHeight: heroHeight,
-            paddingTop: insets.top + Spacing.two,
+            paddingTop: insets.top + Spacing.three,
             paddingHorizontal: Math.max(insets.left, insets.right, Spacing.four),
           }]}>
             <BrandLogoRow compact style={loginStyles.logoRow} />
-            <ThemedText accessibilityRole="header" accessibilityLabel="Solar Energy" style={loginStyles.brandTitle}>
-              SOLAR <ThemedText style={loginStyles.brandAccent}>ENERGY</ThemedText>
-            </ThemedText>
+            <View style={loginStyles.brandLockup}>
+              <ThemedText accessibilityRole="header" accessibilityLabel="Solar Energy" style={loginStyles.brandTitle}>
+                SOLAR <ThemedText style={[loginStyles.brandTitle, loginStyles.brandAccent]}>ENERGY</ThemedText>
+              </ThemedText>
+              <View accessible={false} style={loginStyles.brandRule} />
+            </View>
           </View>
           <View style={loginStyles.sheet}>
             <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={59} tint="light"
@@ -141,18 +145,16 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (session: Session) => 
 
 const loginStyles = StyleSheet.create({
   photoFrame: { overflow: 'hidden' },
-  photo: { width: '100%', height: '100%' },
-  statusScrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundImage: Gradients.loginStatus,
-  },
+  skyWash: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.loginSky },
+  horizonWash: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.loginHorizon },
   hero: { alignItems: 'center', paddingBottom: Spacing.five },
-  logoRow: { maxWidth: 280 },
+  logoRow: { maxWidth: 246, minHeight: 44 },
+  brandLockup: { alignItems: 'center', gap: Spacing.compact, marginTop: Spacing.four },
   brandTitle: {
-    color: WelcomeColors.ink, fontFamily: Fonts.bold, fontSize: 29, lineHeight: 35,
-    letterSpacing: -0.45, textAlign: 'center', marginTop: Spacing.three,
+    ...Typography.hero, color: Brand.navyDeep, textAlign: 'center', letterSpacing: -1.5,
   },
-  brandAccent: { color: Brand.green, fontFamily: Fonts.bold, fontSize: 29, lineHeight: 35, letterSpacing: -0.45 },
+  brandAccent: { color: Brand.green },
+  brandRule: { width: 29, height: 2, borderRadius: Radius.pill, backgroundColor: Brand.orange },
   sheet: {
     flexGrow: 1, marginTop: -20, borderTopLeftRadius: 30, borderTopRightRadius: 30,
     backgroundColor: WelcomeColors.loginGlassBase, shadowColor: WelcomeColors.ink,

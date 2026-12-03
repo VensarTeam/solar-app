@@ -1,12 +1,12 @@
 import { View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Bell1Stroke, Buildings1Stroke, DashboardSquare1Stroke, User4Stroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, type LinkingOptions, type NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { monitoringTabIcons } from '@/constants/monitoring-icons';
 import { Colors, Fonts, Radius, Typography, WelcomeColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
@@ -25,17 +25,17 @@ type Phase = keyof RootStackParamList;
 const Tabs = createBottomTabNavigator<RootTabParamList>();
 const MonitoringStack = createNativeStackNavigator<MonitoringStackParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const tabIcons = { Overview: DashboardSquare1Stroke, Sites: Buildings1Stroke, Alarms: Bell1Stroke, Account: User4Stroke };
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: [Linking.createURL('/')],
   config: { screens: { Main: { screens: { Portfolio: { screens: { Overview: '', Sites: 'sites', Alarms: 'alarms', Account: 'account' } } } } } },
 };
 
-function PortfolioTabs({ navigation, client, user, onSignOut }: {
+function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome }: {
   navigation: NativeStackScreenProps<MonitoringStackParamList, 'Portfolio'>['navigation'];
   client: MonitoringClient;
   user: Session['user'];
   onSignOut: () => void;
+  showWelcome: boolean;
 }) {
   const scheme = useColorScheme();
   const theme = Colors[scheme === 'dark' ? 'dark' : 'light'];
@@ -53,12 +53,12 @@ function PortfolioTabs({ navigation, client, user, onSignOut }: {
       tabBarIcon: ({ color, size, focused }) => (
         <View style={{ width: 52, height: 30, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
           backgroundColor: focused ? theme.backgroundSelected : 'transparent' }}>
-          <Lineicons icon={tabIcons[route.name]} size={size} color={color} strokeWidth={focused ? 2.2 : 1.7} />
+          <Lineicons icon={monitoringTabIcons[route.name]} size={size} color={color} strokeWidth={focused ? 2.2 : 1.7} />
         </View>
       ),
     })}>
       <Tabs.Screen name="Overview" options={{ tabBarLabel: 'Dashboard' }}>
-        {({ navigation: tabs }) => <PortfolioScreen resource={resource} onOpen={open}
+        {({ navigation: tabs }) => <PortfolioScreen resource={resource} onOpen={open} showWelcome={showWelcome}
           onViewProjects={() => tabs.navigate('Sites')} onAccount={() => tabs.navigate('Account')}
           initials={user.username?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('')} />}
       </Tabs.Screen>
@@ -72,7 +72,7 @@ function PortfolioTabs({ navigation, client, user, onSignOut }: {
   );
 }
 
-function MonitoringNavigator({ session, onLogout }: { session: Session; onLogout: () => void }) {
+function MonitoringNavigator({ session, onLogout, showWelcome }: { session: Session; onLogout: () => void; showWelcome: boolean }) {
   const client = useMemo(() => createMonitoringClient(session), [session]);
   const signOut = () => {
     void client.signOut().catch(() => {});
@@ -82,7 +82,7 @@ function MonitoringNavigator({ session, onLogout }: { session: Session; onLogout
   return (
     <MonitoringStack.Navigator screenOptions={{ headerShown: false }}>
       <MonitoringStack.Screen name="Portfolio">
-        {({ navigation }) => <PortfolioTabs navigation={navigation} client={client} user={session.user} onSignOut={signOut} />}
+        {({ navigation }) => <PortfolioTabs navigation={navigation} client={client} user={session.user} onSignOut={signOut} showWelcome={showWelcome} />}
       </MonitoringStack.Screen>
       <MonitoringStack.Screen name="Site">
         {({ route, navigation }) => <SiteScreen key={route.params.site.id} site={route.params.site} client={client} onBack={navigation.goBack} />}
@@ -99,6 +99,7 @@ export function AppNavigator() {
   const [destination, setDestination] = useState<Phase | null>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
+  const [showDashboardWelcome, setShowDashboardWelcome] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -132,9 +133,11 @@ export function AppNavigator() {
   const finishSignIn = useCallback((result: Session) => {
     setSession(result);
     void saveSession(result).catch(() => {});
+    setShowDashboardWelcome(true);
     setPhase('Main');
   }, []);
   const signOut = useCallback(() => {
+    setShowDashboardWelcome(false);
     setSession(null); setPhase('Login');
   }, []);
 
@@ -147,7 +150,9 @@ export function AppNavigator() {
         {currentPhase === 'Splash' && <Stack.Screen name="Splash">{() => <WelcomeSplashScreen onDone={finishSplash} />}</Stack.Screen>}
         {currentPhase === 'Onboarding' && <Stack.Screen name="Onboarding">{() => <OnboardingScreen onComplete={finishOnboarding} />}</Stack.Screen>}
         {currentPhase === 'Login' && <Stack.Screen name="Login">{() => <LoginScreen onSignedIn={finishSignIn} />}</Stack.Screen>}
-        {currentPhase === 'Main' && session && <Stack.Screen name="Main">{() => <MonitoringNavigator session={session} onLogout={signOut} />}</Stack.Screen>}
+        {currentPhase === 'Main' && session && <Stack.Screen name="Main">{() => (
+          <MonitoringNavigator session={session} onLogout={signOut} showWelcome={showDashboardWelcome} />
+        )}</Stack.Screen>}
       </Stack.Navigator>
     </NavigationContainer>
   );

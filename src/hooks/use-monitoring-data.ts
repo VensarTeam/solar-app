@@ -54,5 +54,11 @@ export function useMonitoringData<T>(
     };
   }, [active, focused, interval, refresh]);
 
-  return { data, error, loading, refresh };
+  const updateData = useCallback((update: (current: T | undefined) => T | undefined) => {
+    request.current?.abort();
+    request.current = null;
+    setData(update);
+  }, []);
+
+  return { data, error, loading, refresh, updateData };
 }

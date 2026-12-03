@@ -17,7 +17,7 @@ npm install
 npx expo start
 ```
 
-Open in Expo Go or an emulator. Mobile screens are checked on iOS and Android.
+Use a native development build to run Firebase Messaging on iOS or Android.
 
 Auth and monitoring requests default to the same development API as the website:
 `https://solar-energy.vensar.in/dev/v1`. Set `EXPO_PUBLIC_API_BASE_URL` to use
@@ -28,7 +28,8 @@ Onboarding is shown once. Use an account with a configured email address.
 
 Navigation uses React Navigation. The generated `ios/` and `android/` projects
 are intentionally not ignored, so they can be committed and edited in Xcode
-and Android Studio. The current native identifiers are `in.vensar.solarapp`.
+and Android Studio. The Android application ID is `com.solar.vensar` and the iOS bundle identifier is
+`com.vensar.solar`.
 
 For local native development:
 
@@ -42,6 +43,19 @@ for an iOS simulator build. Regenerate native projects after app config changes
 with `npx expo prebuild --no-install` (or `--clean` to recreate both folders);
 repeatable native customizations should be
 represented in config plugins before doing so.
+
+## Push notifications
+
+Open **Account → Enable notifications** on a native build. Development builds
+show a Firebase test token after registration. Use it under **Send test message**
+in Firebase Console → Messaging. The Firebase Apple app also needs an APNs
+authentication key configured in Firebase Console, and its Apple signing profile
+must include Push Notifications for `com.vensar.solar`.
+
+The client config files in `config/firebase/` are the source for Expo prebuild.
+If you replace either file, update its copy in the corresponding native project
+or regenerate the native files before building. Keep APNs keys and Firebase
+service-account keys outside the mobile app.
 
 ## Check
 

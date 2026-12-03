@@ -1,4 +1,4 @@
-package `in`.vensar.solarapp
+package com.solar.vensar
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build

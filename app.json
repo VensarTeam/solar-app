@@ -8,11 +8,17 @@
     "scheme": "solarapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "in.vensar.solarapp",
+      "bundleIdentifier": "com.vensar.solar",
+      "googleServicesFile": "./config/firebase/GoogleService-Info.plist",
+      "entitlements": {
+        "aps-environment": "development"
+      },
       "icon": "./assets/expo.icon"
     },
     "android": {
-      "package": "in.vensar.solarapp",
+      "package": "com.solar.vensar",
+      "googleServicesFile": "./config/firebase/google-services.json",
+      "permissions": ["android.permission.POST_NOTIFICATIONS"],
       "adaptiveIcon": {
         "backgroundColor": "#123F78",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -35,6 +41,14 @@
         }
       ],
       "expo-secure-store",
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging",
+      [
+        "expo-build-properties",
+        {
+          "ios": { "useFrameworks": "dynamic" }
+        }
+      ],
       [
         "expo-image-picker",
         {

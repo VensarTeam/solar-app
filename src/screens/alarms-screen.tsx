@@ -8,11 +8,12 @@ import {
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
 import { MonitoringHeader } from '@/components/ui/monitoring-header';
 import { SolarCard } from '@/components/ui/solar-card';
 import { SolarField } from '@/components/ui/solar-field';
@@ -20,7 +21,7 @@ import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { Colors, DashboardSurface, Radius, Spacing } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
 import { useTheme } from '@/hooks/use-theme';
-import { alarmSeverities, alarmStatuses, filterAlarmEvents, recentAlarmRange, type AlarmEvent,
+import { alarmSeverities, alarmStatuses, applyAlarmResponse, filterAlarmEvents, recentAlarmRange, type AlarmAction, type AlarmEvent,
   type AlarmRange, type AlarmSeverity, type AlarmStatus } from '@/services/alarms';
 import type { MonitoringClient, Site } from '@/services/monitoring';
 
@@ -103,33 +104,59 @@ function DateRangeFields({ range, today, onChange }: { range: AlarmRange; today:
 function AlarmCard({ event, onOpen }: { event: AlarmEvent; onOpen: () => void }) {
   const theme = useTheme();
   const critical = event.severity === 'Critical';
+  const severityTone = severityTones[event.severity];
+  const severityInk = severityTone === 'neutral' ? theme.textSecondary : theme[severityTone];
+  const severityFill = severityTone === 'neutral' ? theme.backgroundSelected : theme[`${severityTone}Soft`];
+  const automatic = event.resolutionSource === 'Automatic' || (!event.resolutionSource && Boolean(event.endedAt));
+  const resolutionTime = event.resolvedAt ?? event.endedAt;
+  const resolutionLabel = automatic ? 'Resolved automatically'
+    : event.resolvedByName ? `Resolved by ${event.resolvedByName}`
+      : event.resolutionSource === 'Operator' ? 'Resolved by operator' : 'Resolved';
   return (
-    <Pressable accessibilityRole="button" accessibilityHint="Shows alarm details"
-      onPress={onOpen} style={({ pressed }) => [styles.rowSpace, pressed && styles.pressed]}>
-      <SolarCard style={[styles.card, critical && { borderStartColor: theme.danger, borderStartWidth: 3 }]}>
-        <View style={styles.cardRow}>
-          <View style={[styles.iconTile, { backgroundColor: critical ? theme.dangerSoft : theme.infoSoft }]}>
-            <Lineicons icon={event.category === 'grid' ? Bolt2Stroke : Bell1Stroke} size={19} strokeWidth={1.8}
-              color={critical ? theme.danger : theme.primary} />
+    <View style={styles.rowSpace}>
+      <SolarCard style={[styles.card, theme === Colors.light && styles.cardShadow,
+        critical && event.status !== 'Resolved' && { borderStartColor: theme.danger, borderStartWidth: 2 }]}>
+        <Pressable accessibilityRole="button" accessibilityHint="Shows alarm details"
+          onPress={onOpen} style={({ pressed }) => [styles.cardMain, pressed && styles.pressed]}>
+          <View style={[styles.iconTile, { backgroundColor: severityFill }]}>
+            <Lineicons icon={event.category === 'grid' ? Bolt2Stroke : Bell1Stroke} size={18} strokeWidth={1.8} color={severityInk} />
           </View>
           <View style={styles.grow}>
             <ThemedText variant="bodyStrong">{event.name}</ThemedText>
             <ThemedText variant="caption">{event.inverterId || event.inverter} · Code {event.alarmCode}</ThemedText>
           </View>
-          <Lineicons icon={ChevronRightStroke} size={16} strokeWidth={1.8} color={theme.textSecondary} />
+          <View style={styles.cardStatus}>
+            <StatusBadge label={event.status} tone={statusTones[event.status]} style={styles.cardBadge} />
+            <ThemedText variant="caption" style={{ color: severityInk }}>{event.severity}</ThemedText>
+          </View>
+          <Lineicons icon={ChevronRightStroke} size={14} strokeWidth={1.8} color={theme.textSecondary} />
+        </Pressable>
+        <View style={styles.cardMeta}>
+          <ThemedText variant="caption">Opened {displayTime(event.startedAt)}</ThemedText>
+          {event.acknowledgedAt && <ThemedText variant="caption">
+            {event.acknowledgedByName ? `Acknowledged by ${event.acknowledgedByName}` : 'Acknowledged'} · {displayTime(event.acknowledgedAt)}
+          </ThemedText>}
+          {event.status === 'Resolved' && <ThemedText variant="caption" themeColor="success">
+            {resolutionLabel}{resolutionTime ? ` · ${displayTime(resolutionTime)}` : ''}
+          </ThemedText>}
+          {event.resolutionSource === 'Operator' && !event.endedAt &&
+            <ThemedText variant="caption" themeColor="warning">Inverter fault has yet to clear</ThemedText>}
         </View>
-        <View style={styles.cardRow}>
-          <StatusBadge label={event.status} tone={statusTones[event.status]} />
-          <StatusBadge label={event.severity} tone={severityTones[event.severity]} />
-        </View>
-        <ThemedText variant="caption">{displayTime(event.startedAt)}</ThemedText>
       </SolarCard>
-    </Pressable>
+    </View>
   );
 }
 
-function AlarmDetails({ event, onClose }: { event: AlarmEvent; onClose: () => void }) {
+function AlarmDetails({ event, onClose, onAction, busy, blocked, error }: {
+  event: AlarmEvent; onClose: () => void; onAction: (action: AlarmAction) => void;
+  busy?: AlarmAction; blocked: boolean; error?: string;
+}) {
   const theme = useTheme();
+  const { height } = useWindowDimensions();
+  const [pendingAction, setPendingAction] = useState<AlarmAction | null>(null);
+  const canRespond = (event.severity === 'Critical' || event.severity === 'High') && event.status !== 'Resolved';
+  const acknowledging = pendingAction === 'ack';
+  const canConfirm = canRespond && (!acknowledging || event.status === 'Active');
   const details = [
     ['Inverter', event.inverterId || event.inverter],
     ['Alarm code', String(event.alarmCode)],
@@ -138,14 +165,18 @@ function AlarmDetails({ event, onClose }: { event: AlarmEvent; onClose: () => vo
     ['Duration', event.duration],
     ['Acknowledged', event.acknowledgedAt ? displayTime(event.acknowledgedAt) : null],
     ['Acknowledged by', event.acknowledgedByName],
-    ['Resolved', event.endedAt ? displayTime(event.endedAt) : null],
+    ['Resolved', event.resolvedAt || event.endedAt ? displayTime(event.resolvedAt ?? event.endedAt) : null],
+    ['Resolution', event.resolutionSource === 'Operator' ? event.resolvedByName || 'Operator'
+      : event.endedAt ? 'Automatic · telemetry cleared' : null],
+    ['Fault cleared', event.resolutionSource === 'Operator' && event.endedAt ? displayTime(event.endedAt) : null],
   ];
 
   return (
     <BottomSheet isPresented onDismiss={onClose} containerColor={theme.backgroundElement}
       contentPadding={{ top: Spacing.three, bottom: Spacing.three, left: Spacing.comfortable, right: Spacing.comfortable }}>
       <RNHostView matchContents={{ vertical: true }}>
-        <View style={styles.group}>
+        <ScrollView style={{ maxHeight: height * 0.76 }} contentContainerStyle={styles.group}
+          bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.cardRow}>
             <ThemedText variant="heading" accessibilityRole="header" style={styles.grow}>{event.name}</ThemedText>
             <Pressable accessibilityRole="button" accessibilityLabel="Close alarm details" onPress={onClose} style={styles.iconButton}>
@@ -162,7 +193,28 @@ function AlarmDetails({ event, onClose }: { event: AlarmEvent; onClose: () => vo
               <ThemedText variant="labelStrong" style={styles.detailValue}>{value}</ThemedText>
             </View>)}
           </View>
-        </View>
+          {canRespond && (
+            <View style={[styles.alarmActions, { borderColor: theme.border }]}>
+              {event.status === 'Active' && <Pressable accessibilityRole="button" accessibilityState={{ disabled: blocked, busy: busy === 'ack' }}
+                disabled={blocked} onPress={() => setPendingAction('ack')} style={({ pressed }) => [styles.alarmAction, { backgroundColor: theme.infoSoft }, (pressed || (blocked && !busy)) && styles.pressed]}>
+                <ThemedText variant="labelStrong" themeColor="primary">{busy === 'ack' ? 'Acknowledging…' : 'Acknowledge'}</ThemedText>
+              </Pressable>}
+              <Pressable accessibilityRole="button" accessibilityState={{ disabled: blocked, busy: busy === 'resolve' }}
+                disabled={blocked} onPress={() => setPendingAction('resolve')} style={({ pressed }) => [styles.alarmAction, { backgroundColor: theme.successSoft }, (pressed || (blocked && !busy)) && styles.pressed]}>
+                <ThemedText variant="labelStrong" themeColor="success">{busy === 'resolve' ? 'Resolving…' : 'Resolve'}</ThemedText>
+              </Pressable>
+            </View>
+          )}
+          {error && <ThemedText variant="caption" accessibilityRole="alert" themeColor="danger">{error}</ThemedText>}
+          {pendingAction && <ConfirmationModal visible title={acknowledging ? 'Acknowledge this alarm?' : 'Resolve this alarm?'}
+            message={acknowledging ? 'This records that you’ve seen the alarm. It stays open until resolved.'
+              : 'This records your resolution. The inverter may still be reporting the fault.'}
+            confirmLabel={acknowledging ? 'Acknowledge' : 'Resolve'} onCancel={() => setPendingAction(null)}
+            onConfirm={() => {
+              setPendingAction(null);
+              if (canConfirm && !blocked) onAction(pendingAction);
+            }} />}
+        </ScrollView>
       </RNHostView>
     </BottomSheet>
   );
@@ -185,6 +237,8 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
   const [severity, setSeverity] = useState<AlarmSeverity | null>(null);
   const [inverter, setInverter] = useState('');
   const [openEvent, setOpenEvent] = useState<AlarmEvent | null>(null);
+  const [mutation, setMutation] = useState<{ id: string; scope: string; action?: AlarmAction; error?: string }>();
+  const actionRequest = useRef<AbortController | null>(null);
   const { from, to } = range ?? defaultRange;
   const scope = `${selectedId ?? ''}/${from}/${to}`;
   const load = useCallback(async (signal: AbortSignal) => {
@@ -192,6 +246,11 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
     return { scope, snapshot: await client.alarms(selectedId, { from, to }, signal) };
   }, [client, from, scope, selectedId, to]);
   const resource = useMonitoringData(load, focused && Boolean(selectedId), ALARM_POLL_MS);
+  const { updateData } = resource;
+  useEffect(() => () => {
+    actionRequest.current?.abort();
+    actionRequest.current = null;
+  }, [scope]);
   const snapshot = resource.data?.scope === scope ? resource.data.snapshot : undefined;
   const events = snapshot?.events ?? [];
   const filtered = filterAlarmEvents(events, { query, status, severity, inverter });
@@ -208,6 +267,25 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
   const dateChoice = customDates ? 'custom' : !range ? 'recent' : from === to ? 'today' : 'week';
   const activeAlarm = openEvent && (events.find(({ id }) => id === openEvent.id) ?? openEvent);
 
+  async function respond(event: AlarmEvent, action: AlarmAction) {
+    if (!selectedId || actionRequest.current) return;
+    const controller = new AbortController();
+    actionRequest.current = controller;
+    setMutation({ id: event.id, scope, action });
+    try {
+      const response = await client.respondToAlarm(selectedId, event.id, action, controller.signal);
+      if (controller.signal.aborted) return;
+      updateData((current) => current?.scope === scope
+        ? { scope, snapshot: applyAlarmResponse(current.snapshot, response) } : current);
+      setMutation(undefined);
+    } catch (error) {
+      if (!controller.signal.aborted) setMutation({ id: event.id, scope,
+        error: error instanceof Error ? error.message : 'Could not update the alarm. Try again.' });
+    } finally {
+      if (actionRequest.current === controller) actionRequest.current = null;
+    }
+  }
+
   function resetFilters() {
     setQuery('');
     setStatus(null);
@@ -223,7 +301,8 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
       <StatusBar style={theme === Colors.light ? 'dark' : 'light'} />
       <FlatList data={filtered} keyExtractor={({ id }) => id}
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-        renderItem={({ item }) => <AlarmCard event={item} onOpen={() => { Keyboard.dismiss(); setOpenEvent(item); }} />}
+        renderItem={({ item }) => <AlarmCard event={item}
+          onOpen={() => { Keyboard.dismiss(); setOpenEvent(item); }} />}
         contentContainerStyle={styles.list}
         ListHeaderComponent={<>
           <MonitoringHeader title="Alarms" subtitle="Inverter alarm activity" />
@@ -336,7 +415,11 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
               </SolarCard>}
         </View>}
       />
-      {activeAlarm && focused && <AlarmDetails event={activeAlarm} onClose={() => setOpenEvent(null)} />}
+      {activeAlarm && focused && <AlarmDetails key={activeAlarm.id} event={activeAlarm}
+        onClose={() => setOpenEvent(null)} onAction={(action) => { void respond(activeAlarm, action); }}
+        blocked={mutation?.scope === scope && Boolean(mutation.action)}
+        busy={mutation?.scope === scope && mutation.id === activeAlarm.id ? mutation.action : undefined}
+        error={mutation?.scope === scope && mutation.id === activeAlarm.id ? mutation.error : undefined} />}
     </SafeAreaView>
   );
 }
@@ -356,7 +439,15 @@ const styles = StyleSheet.create({
   filter: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44,
     paddingHorizontal: Spacing.two, borderRadius: Radius.medium },
   rowSpace: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable, paddingBottom: Spacing.two },
-  card: { gap: Spacing.two, borderRadius: DashboardSurface.radius, borderWidth: StyleSheet.hairlineWidth },
+  card: { gap: Spacing.two, padding: Spacing.compact, borderRadius: Radius.extraLarge, borderWidth: StyleSheet.hairlineWidth },
+  cardShadow: { boxShadow: DashboardSurface.shadow },
+  cardMain: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
+  cardStatus: { alignItems: 'flex-end', flexShrink: 1, maxWidth: '44%', gap: Spacing.half },
+  cardBadge: { paddingHorizontal: Spacing.two },
+  cardMeta: { gap: Spacing.half },
+  alarmActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
+  alarmAction: { flexGrow: 1, minHeight: 44, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one,
+    alignItems: 'center', justifyContent: 'center', borderRadius: Radius.medium },
   cardRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   iconTile: { width: 38, height: 38, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
   statusGrid: { flexDirection: 'row', gap: Spacing.two },

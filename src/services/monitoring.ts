@@ -1,4 +1,4 @@
-import type { AlarmRange, AlarmSnapshot } from './alarms';
+import type { AlarmAction, AlarmEvent, AlarmRange, AlarmSnapshot } from './alarms';
 import { ApiError, logout, refreshSession, request, saveSession, type Session } from './auth';
 
 type PermissionSite = { id: string; name: string; shortName: string };
@@ -52,13 +52,16 @@ export type SiteReading = { site: Site; meter: Meter | null; failed: boolean };
 type WeatherTile = { label: string; value: string; unit: string };
 export type PlantSummary = {
   sources: { meter: string; weather: string };
-  kpis: { activePowerMw?: number; gridVoltageKv: number; gridCurrentA: number; gridFrequencyHz: number };
+  kpis: { activePowerMw?: number; todayEnergyMwh?: number; totalEnergyMwh?: number; gridVoltageKv: number; gridCurrentA: number; gridFrequencyHz: number };
   weather: WeatherTile[];
   tariff: { pricePerKwh: number };
   energy: { todayMwh: number; yesterdayMwh: number; monthMwh: number; totalMwh: number };
   plant: {
     capacityDcMwp: number;
-    operation: { startTime: string | null; stopTime: string | null };
+    capacityAcMw?: number;
+    inverters?: { running: number; total: number };
+    strings?: { total: number };
+    operation: { startTime: string | null; stopTime: string | null; isRunning?: boolean };
   };
 };
 export type EnergyHistory = {
@@ -67,7 +70,7 @@ export type EnergyHistory = {
   stats: { todayMwh: number; yesterdayMwh: number };
 };
 export type PowerTrend = { points: { label: string; power: number | null; gti?: number | null }[] };
-export type PeakGeneration = { peakDayGenKwh: number; source: string };
+export type PeakGeneration = { peakDate?: string | null; peakDayGenKwh: number; source: string };
 export type TrendDay = 'Today' | 'Yesterday';
 export type InverterFleet = {
   receivedAt: string | null;
@@ -110,9 +113,9 @@ export function createMonitoringClient(initial: Session) {
   let closed = false;
   let refreshing: Promise<Session> | null = null;
 
-  async function get<T>(path: string, signal: AbortSignal) {
+  async function get<T>(path: string, signal: AbortSignal, method = 'GET') {
     const send = () => request<T>(path, {
-      method: 'GET', signal, headers: { Authorization: `Bearer ${session.accessToken}` },
+      method, signal, headers: { Authorization: `Bearer ${session.accessToken}` },
     });
     if (closed || signal.aborted) throw new Error('Request cancelled.');
     const attemptedToken = session.accessToken;
@@ -173,6 +176,8 @@ export function createMonitoringClient(initial: Session) {
       const query = new URLSearchParams({ from: range.from, to: range.to });
       return get<AlarmSnapshot>(`/telemetry/alarms/${encodeURIComponent(id)}?${query.toString()}`, signal);
     },
+    respondToAlarm: (projectId: string, eventId: string, action: AlarmAction, signal: AbortSignal) =>
+      get<AlarmEvent>(`/telemetry/alarms/${encodeURIComponent(projectId)}/${encodeURIComponent(eventId)}/${action}`, signal, 'POST'),
     summary: (id: string, signal: AbortSignal) => get<PlantSummary>(`/dashboard/${encodeURIComponent(id)}/summary`, signal),
     energy: (id: string, signal: AbortSignal, filter: '7' | 'Month' = '7') =>
       get<EnergyHistory>(`/dashboard/${encodeURIComponent(id)}/energy?filter=${filter}`, signal),

@@ -3,6 +3,7 @@ export const alarmSeverities = ['Critical', 'High', 'Medium', 'Low'] as const;
 
 export type AlarmStatus = typeof alarmStatuses[number];
 export type AlarmSeverity = typeof alarmSeverities[number];
+export type AlarmAction = 'ack' | 'resolve';
 export type AlarmRange = { from: string; to: string };
 export type AlarmEvent = {
   id: string;
@@ -18,6 +19,9 @@ export type AlarmEvent = {
   endedAt: string | null;
   acknowledgedAt: string | null;
   acknowledgedByName: string | null;
+  resolvedAt?: string | null;
+  resolvedByName?: string | null;
+  resolutionSource?: 'Operator' | 'Automatic' | null;
   duration: string;
 };
 
@@ -47,6 +51,24 @@ export function filterAlarmEvents(events: AlarmEvent[], filters: {
     && (!filters.severity || event.severity === filters.severity)
     && (!filters.inverter || event.inverterId === filters.inverter)
     && (!query || [event.name, event.inverterId, event.inverter, event.category, event.workStateLabel,
-      event.acknowledgedByName, String(event.alarmCode), `alarm code ${event.alarmCode}`]
+      event.acknowledgedByName, event.resolvedByName, String(event.alarmCode), `alarm code ${event.alarmCode}`]
       .some((field) => field != null && normalize(field).includes(query))));
+}
+
+export function applyAlarmResponse(snapshot: AlarmSnapshot, response: AlarmEvent): AlarmSnapshot {
+  const previous = snapshot.events.find(({ id }) => id === response.id);
+  if (!previous || (previous.endedAt && !response.endedAt)) return snapshot;
+  const rank: Record<AlarmStatus, number> = { Active: 0, Acknowledged: 1, Resolved: 2 };
+  const events = snapshot.events.map((event) => event.id === response.id ? response : event)
+    .sort((left, right) => rank[left.status] - rank[right.status] || right.startedAt.localeCompare(left.startedAt));
+  return {
+    events,
+    counts: {
+      active: events.filter(({ status }) => status === 'Active').length,
+      acknowledged: events.filter(({ status }) => status === 'Acknowledged').length,
+      resolved: events.filter(({ status }) => status === 'Resolved').length,
+      critical: events.filter((event) => event.severity === 'Critical' && !event.endedAt
+        && (event.status !== 'Resolved' || event.resolutionSource === 'Operator')).length,
+    },
+  };
 }

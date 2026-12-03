@@ -1,8 +1,9 @@
 import { BottomSheet, RNHostView } from '@expo/ui';
+import { interactiveDismissDisabled } from '@expo/ui/swift-ui/modifiers';
 import { Envelope1Stroke, XmarkStroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { WelcomeActionButton } from '@/components/ui/welcome-action-button';
@@ -12,6 +13,7 @@ import { ApiError, resendEmailOtp, verifyEmailOtp, type Session, type Verificati
 const CODE_LENGTH = 6;
 const RESEND_DELAY = 30;
 const slots = Array.from({ length: CODE_LENGTH }, (_, index) => index);
+const sheetModifiers = Platform.OS === 'ios' ? [interactiveDismissDisabled()] : undefined;
 
 export function EmailOtpSheet({ verification, presented, onDismiss, onVerified }: {
   verification: Verification;
@@ -91,6 +93,7 @@ export function EmailOtpSheet({ verification, presented, onDismiss, onVerified }
 
   return (
     <BottomSheet isPresented={presented} onDismiss={dismiss} containerColor={WelcomeColors.fieldSurface}
+      modifiers={sheetModifiers} shouldDismissOnClickOutside={false} shouldDismissOnBackPress={false} showDragIndicator={false}
       contentPadding={0} testID="email-otp-sheet">
       <RNHostView matchContents={{ vertical: true }}>
         <ScrollView style={{ maxHeight: Math.min(490, height * 0.72) }} bounces={false} keyboardShouldPersistTaps="handled"
@@ -125,7 +128,7 @@ export function EmailOtpSheet({ verification, presented, onDismiss, onVerified }
             <TextInput value={code} editable={!busy && !expired}
               accessibilityLabel="Six-digit email verification code" accessibilityHint="Enter or paste the code from your email"
               textContentType="oneTimeCode" autoComplete="one-time-code" keyboardType="number-pad"
-              caretHidden contextMenuHidden={false} selectTextOnFocus
+              caretHidden contextMenuHidden={false}
               selectionColor="transparent" underlineColorAndroid="transparent"
               onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
               onChangeText={(value) => {

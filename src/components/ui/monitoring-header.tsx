@@ -2,6 +2,7 @@ import { ArrowLeftStroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { Easing, FadeIn, FadeInUp, useReducedMotion } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { BrandLogoRow } from '@/components/ui/brand-logo-row';
@@ -10,14 +11,19 @@ import { useTheme } from '@/hooks/use-theme';
 
 const solarLandscape = require('@/assets/images/login-solar-dawn.jpg');
 
-export function MonitoringHeader({ title, subtitle, onBack, onAccount, initials }: {
+const welcomeEntrance = FadeInUp.duration(280).delay(90).easing(Easing.bezier(0.23, 1, 0.32, 1));
+const quietEntrance = FadeIn.duration(140);
+
+export function MonitoringHeader({ title, subtitle, onBack, onAccount, initials, showWelcome = false }: {
   title: string;
   subtitle?: string;
   onBack?: () => void;
   onAccount?: () => void;
   initials?: string;
+  showWelcome?: boolean;
 }) {
   const theme = useTheme();
+  const reduceMotion = useReducedMotion();
   const light = theme === Colors.light;
   const backdrop = light ? Gradients.monitoringHeader : Gradients.monitoringHeaderDark;
   const photoWash = light ? Gradients.monitoringBanner : Gradients.monitoringBannerDark;
@@ -46,12 +52,22 @@ export function MonitoringHeader({ title, subtitle, onBack, onAccount, initials 
               </Pressable>
             ) : null}
           </View>
-          <View style={styles.heading}>
-            <ThemedText variant={onBack ? 'heading' : 'display'} accessibilityRole="header">
-              {title}
-            </ThemedText>
-            {subtitle && <ThemedText variant="label" themeColor="textSecondary">{subtitle}</ThemedText>}
-          </View>
+          {showWelcome ? (
+            <Animated.View entering={reduceMotion ? quietEntrance : welcomeEntrance} style={styles.heading}
+              accessible accessibilityRole="header" accessibilityLabel="Welcome to Solar Energy">
+              <ThemedText variant="labelStrong" themeColor="textSecondary">Welcome to</ThemedText>
+              <ThemedText variant="display" style={styles.title}>
+                Solar <ThemedText variant="display" themeColor="success" style={styles.title}>Energy</ThemedText>
+              </ThemedText>
+            </Animated.View>
+          ) : (
+            <View style={styles.heading}>
+              <ThemedText variant={onBack ? 'heading' : 'display'} accessibilityRole="header" style={styles.title}>
+                {title}
+              </ThemedText>
+              {subtitle && <ThemedText variant="label" themeColor="textSecondary">{subtitle}</ThemedText>}
+            </View>
+          )}
         </View>
       </View>
     </View>
@@ -76,5 +92,6 @@ const styles = StyleSheet.create({
   control: { width: 44, height: 44, borderRadius: Radius.large, borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.72 },
-  heading: { gap: Spacing.one, paddingTop: Spacing.three, paddingBottom: Spacing.four },
+  heading: { gap: Spacing.half, paddingTop: Spacing.compact, paddingBottom: Spacing.comfortable },
+  title: { letterSpacing: -0.8 },
 });

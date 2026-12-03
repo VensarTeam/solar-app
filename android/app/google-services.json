@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "882580149457",
+    "project_id": "solarapp-vensar",
+    "storage_bucket": "solarapp-vensar.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:882580149457:android:6bd347242ea5642a3ca1f0",
+        "android_client_info": {
+          "package_name": "com.solar.vensar"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBkPQ7dEr-R7GijGO3XAyrR12nZ-eTHxu0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:882580149457:android:69c2a0491e80667e3ca1f0",
+        "android_client_info": {
+          "package_name": "com.vensar.solar"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBkPQ7dEr-R7GijGO3XAyrR12nZ-eTHxu0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

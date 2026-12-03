@@ -28,7 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>solarapp</string>
-				<string>in.vensar.solarapp</string>
+				<string>com.vensar.solar</string>
 			</array>
 		</dict>
 	</array>
