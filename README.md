@@ -1,7 +1,7 @@
 # Vensar Solar mobile app
 
 Expo SDK 58 / React Native app. New users see a branded splash, three swipeable
-onboarding pages, and sign in. Mobile sign in verifies the password, then checks a six-digit code sent to the account email.
+onboarding pages, and sign in. Mobile sign-in verifies the password, then prompts for consent before scanning a selfie. Browser sign-in uses a six-digit email code.
 After sign-in, the app shows a read-only portfolio overview, the user's sites,
 and their account. Each site opens its generation history, inverter readings,
 grid readings, and weather.
@@ -22,7 +22,7 @@ Use a native development build to run Firebase Messaging on iOS or Android.
 Auth and monitoring requests default to the same development API as the website:
 `https://solar-energy.vensar.in/dev/v1`. Set `EXPO_PUBLIC_API_BASE_URL` to use
 another environment. On device, enter a registered 10-digit mobile number and
-password, then enter the email code. The app keeps the session in SecureStore
+password, then center your face in the front-camera guide and blink once. Use a physical phone to test face detection and capture. The app keeps the session in SecureStore
 and refreshes it at launch or when an API rejects an expired access token.
 Onboarding is shown once. Use an account with a configured email address.
 
@@ -46,11 +46,29 @@ represented in config plugins before doing so.
 
 ## Push notifications
 
-Open **Account → Enable notifications** on a native build. Development builds
-show a Firebase test token after registration. Use it under **Send test message**
-in Firebase Console → Messaging. The Firebase Apple app also needs an APNs
+On a native build, complete mobile sign-in and allow notifications. The app
+registers its Firebase token with the backend for the current session and
+refreshes the registration when the token changes. You can retry from
+**Account → Enable notifications**. Sessions issued before the push registration
+update require a fresh mobile sign-in. The Firebase Apple app also needs an APNs
 authentication key configured in Firebase Console, and its Apple signing profile
 must include Push Notifications for `com.vensar.solar`.
+
+Development builds show **Firebase test token** under **Account → Push
+notifications**. Use **Copy** to paste the complete current token into Firebase
+Console's test message. To show the row in an internal release build, set
+`EXPO_PUBLIC_SHOW_FCM_TEST_TOKEN=true` when bundling that build.
+
+The backend sends push notifications for new Critical and High inverter alarms
+to sessions with project access. Tap the push or its inbox row to open that
+alarm's detail sheet. The app saves the read status locally, and signing out
+removes the server registration for that session. Configure Firebase Admin
+credentials on the backend before enabling push delivery.
+
+If Xcode selects `iOS Team Provisioning Profile: *`, enable **Push Notifications**
+on the explicit `com.vensar.solar` App ID in the Apple Developer team. In the
+`VensarSolar` target's **Signing & Capabilities**, select that team and let Xcode
+refresh the development profile with automatic signing.
 
 The client config files in `config/firebase/` are the source for Expo prebuild.
 If you replace either file, update its copy in the corresponding native project

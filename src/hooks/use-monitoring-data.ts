@@ -10,7 +10,7 @@ export function useMonitoringData<T>(
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const request = useRef<AbortController | null>(null);
+  const request = useRef<{ controller: AbortController; done: Promise<void> } | null>(null);
   const hasLoaded = useRef(false);
 
   useEffect(() => {
@@ -18,28 +18,33 @@ export function useMonitoringData<T>(
     return () => subscription.remove();
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!focused || !active || request.current) return;
+  const refresh = useCallback(() => {
+    if (!focused || !active) return Promise.resolve();
+    if (request.current) return request.current.done;
     const controller = new AbortController();
-    request.current = controller;
-    if (!hasLoaded.current) setLoading(true);
-    try {
-      const result = await load(controller.signal);
-      if (!controller.signal.aborted) {
-        hasLoaded.current = true;
-        setData(result);
-        setError(undefined);
+    const done = Promise.resolve().then(async () => {
+      if (controller.signal.aborted) return;
+      if (!hasLoaded.current) setLoading(true);
+      try {
+        const result = await load(controller.signal);
+        if (!controller.signal.aborted) {
+          hasLoaded.current = true;
+          setData(result);
+          setError(undefined);
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : 'Could not load this data.');
+        }
+      } finally {
+        if (request.current?.controller === controller) {
+          request.current = null;
+          setLoading(false);
+        }
       }
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        setError(cause instanceof Error ? cause.message : 'Could not load this data.');
-      }
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setLoading(false);
-      }
-    }
+    });
+    request.current = { controller, done };
+    return done;
   }, [active, focused, load]);
 
   useEffect(() => {
@@ -49,13 +54,13 @@ export function useMonitoringData<T>(
     return () => {
       clearTimeout(initial);
       clearInterval(timer);
-      request.current?.abort();
+      request.current?.controller.abort();
       request.current = null;
     };
   }, [active, focused, interval, refresh]);
 
   const updateData = useCallback((update: (current: T | undefined) => T | undefined) => {
-    request.current?.abort();
+    request.current?.controller.abort();
     request.current = null;
     setData(update);
   }, []);

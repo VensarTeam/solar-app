@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -100,7 +102,9 @@ export async function request<T>(path: string, init: RequestInit, timeoutMs = 15
     controller.abort();
   }, timeoutMs);
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers, signal: controller.signal });
+    const send = traceFace ? expoFetch : fetch;
+    const response = await send(`${API_BASE_URL}${path}`, { ...init, headers, signal: controller.signal });
+    if (response.status === 204) return undefined as T;
     const bodyText = await response.text();
     let body: unknown;
     try { body = JSON.parse(bodyText); } catch { body = null; }
@@ -113,6 +117,9 @@ export async function request<T>(path: string, init: RequestInit, timeoutMs = 15
       const displayMessage = typeof message === 'string' && (!traceFace || response.status < 500)
         ? message : `Request failed (${response.status}).`;
       throw new ApiError(displayMessage, response.status, requestId);
+    }
+    if (__DEV__ && traceFace) {
+      console.info(`[face-verification] HTTP ${response.status} in ${Date.now() - started}ms (reference ${reference})`);
     }
     return body.data as T;
   } catch (error) {
@@ -131,11 +138,31 @@ export async function request<T>(path: string, init: RequestInit, timeoutMs = 15
   }
 }
 
-export function login(mobile: string, password: string, method: Verification['requiredVerification'] = 'face') {
-  return request<Verification>('/auth/login', {
+function authenticatedSession(value: unknown): Session {
+  if (!isRecord(value) || typeof value.accessToken !== 'string' || !value.accessToken.trim() ||
+      typeof value.refreshToken !== 'string' || !value.refreshToken.trim() ||
+      !isRecord(value.user) || typeof value.user.id !== 'string' || !value.user.id ||
+      typeof value.user.mobile !== 'string' || !value.user.mobile) {
+    throw new Error('The server returned an incomplete sign-in session. Please sign in again.');
+  }
+  return value as Session;
+}
+
+type LoginResult = { status: 'authenticated'; session: Session } | { status: 'challenge'; verification: Verification };
+
+export async function login(mobile: string, password: string, method: Verification['requiredVerification'] = 'face'): Promise<LoginResult> {
+  const result = await request<Record<string, unknown>>('/auth/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-login-channel': method === 'email_otp' ? 'web' : 'mobile' },
     body: JSON.stringify({ mobile, password }),
   }, method === 'email_otp' ? 30000 : undefined);
+
+  if (result.requiredVerification === 'none' || (result.requiredVerification == null && 'accessToken' in result)) {
+    return { status: 'authenticated', session: authenticatedSession(result) };
+  }
+  if (result.requiredVerification !== method || typeof result.verificationToken !== 'string' || !result.verificationToken.trim()) {
+    throw new Error(method === 'face' ? 'Face verification is unavailable. Please try again.' : 'Email verification is unavailable. Please try again.');
+  }
+  return { status: 'challenge', verification: result as Verification };
 }
 
 export function verifyEmailOtp(token: string, otp: string, signal?: AbortSignal) {
@@ -153,16 +180,36 @@ export function resendEmailOtp(token: string, signal?: AbortSignal) {
   }, 30000);
 }
 
-export async function verifyFace(verificationToken: string, photo: { uri: string; mimeType?: string | null; fileName?: string | null }, signal?: AbortSignal) {
+export function requestPasswordReset(identifier: string, signal?: AbortSignal) {
+  return request<{ message: string }>('/auth/password/forgot', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier }),
+    signal,
+  }, 30000);
+}
+
+export function resetPassword(identifier: string, otp: string, newPassword: string, signal?: AbortSignal) {
+  return request<{ message: string }>('/auth/password/reset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, otp, newPassword }),
+    signal,
+  });
+}
+
+export async function verifyFace(verificationToken: string, uri: string, signal?: AbortSignal) {
+  const file = new File(uri);
+  const size = file.size;
+  if (!file.exists || !size) throw new Error('The selfie file is unavailable. Scan again.');
+
   const form = new FormData();
-  form.append('faceImage', {
-    uri: photo.uri,
-    name: photo.fileName || 'face.jpg',
-    type: photo.mimeType || 'image/jpeg',
-  } as unknown as Blob);
-  return request<Session>('/auth/face/verify', {
+  form.append('faceImage', file);
+  if (__DEV__) console.info(`[face-verification] JPEG attachment ready (${size} bytes)`);
+  const result = await request<unknown>('/auth/face/verify', {
     method: 'POST', headers: { Authorization: `Bearer ${verificationToken}` }, body: form, signal,
   }, 60000);
+  return authenticatedSession(result);
 }
 
 export async function refreshSession(session: Session): Promise<Session> {

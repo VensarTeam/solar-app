@@ -1,4 +1,4 @@
-import { ArrowLeftStroke } from '@lineiconshq/free-icons';
+import { ArrowLeftStroke, Bell1Stroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -6,7 +6,7 @@ import Animated, { Easing, FadeIn, FadeInUp, useReducedMotion } from 'react-nati
 
 import { ThemedText } from '@/components/themed-text';
 import { BrandLogoRow } from '@/components/ui/brand-logo-row';
-import { Colors, DashboardSurface, Gradients, Radius, Spacing } from '@/constants/theme';
+import { Colors, DashboardSurface, DashboardTones, Gradients, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 const solarLandscape = require('@/assets/images/login-solar-dawn.jpg');
@@ -14,18 +14,20 @@ const solarLandscape = require('@/assets/images/login-solar-dawn.jpg');
 const welcomeEntrance = FadeInUp.duration(280).delay(90).easing(Easing.bezier(0.23, 1, 0.32, 1));
 const quietEntrance = FadeIn.duration(140);
 
-export function MonitoringHeader({ title, subtitle, onBack, onAccount, initials, showWelcome = false }: {
+export function MonitoringHeader({ title, subtitle, onBack, onNotifications, hasUnreadNotifications = false, showWelcome = false }: {
   title: string;
   subtitle?: string;
   onBack?: () => void;
-  onAccount?: () => void;
-  initials?: string;
+  onNotifications?: () => void;
+  hasUnreadNotifications?: boolean;
   showWelcome?: boolean;
 }) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const light = theme === Colors.light;
   const backdrop = light ? Gradients.monitoringHeader : Gradients.monitoringHeaderDark;
+  const bell = DashboardTones.sky[light ? 'light' : 'dark'];
+  const unread = DashboardTones.dawn[light ? 'light' : 'dark'];
   const photoWash = light ? Gradients.monitoringBanner : Gradients.monitoringBannerDark;
   return (
     <View style={[styles.shell, light && styles.shadow]}>
@@ -45,12 +47,17 @@ export function MonitoringHeader({ title, subtitle, onBack, onAccount, initials,
               </Pressable>
             ) : null}
             <BrandLogoRow compact style={[styles.logos, !light && styles.darkLogos]} />
-            {onAccount ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Open account" onPress={onAccount}
-                style={({ pressed }) => [styles.control, styles.account, { backgroundColor: theme.primary, borderColor: theme.primary }, pressed && styles.pressed]}>
-                <ThemedText variant="labelStrong" themeColor="onPrimary">{initials || 'ME'}</ThemedText>
+            {onNotifications && (
+              <Pressable accessibilityRole="button"
+                accessibilityLabel={hasUnreadNotifications ? 'Notifications, unread updates' : 'Notifications'}
+                onPress={onNotifications}
+                style={({ pressed }) => [styles.control, styles.notifications, {
+                  backgroundColor: pressed ? bell.icon : bell.tint, borderColor: bell.border,
+                }]}>
+                <Lineicons icon={Bell1Stroke} color={bell.ink} size={21} strokeWidth={1.8} />
+                {hasUnreadNotifications && <View style={[styles.unread, { backgroundColor: unread.ink, borderColor: bell.tint }]} />}
               </Pressable>
-            ) : null}
+            )}
           </View>
           {showWelcome ? (
             <Animated.View entering={reduceMotion ? quietEntrance : welcomeEntrance} style={styles.heading}
@@ -88,7 +95,8 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', minHeight: 54, gap: Spacing.two },
   logos: { flex: 1, maxWidth: 222 },
   darkLogos: { backgroundColor: Colors.light.backgroundElement, borderRadius: Radius.large, paddingHorizontal: Spacing.two },
-  account: { marginLeft: 'auto' },
+  notifications: { marginLeft: 'auto' },
+  unread: { position: 'absolute', top: 6, right: 6, width: 10, height: 10, borderRadius: Radius.pill, borderWidth: 2 },
   control: { width: 44, height: 44, borderRadius: Radius.large, borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.72 },

@@ -1,70 +1,33 @@
-import {
-  AuthorizationStatus, getMessaging, getToken, isDeviceRegisteredForRemoteMessages, registerDeviceForRemoteMessages,
-  requestPermission, setAutoInitEnabled,
-} from '@react-native-firebase/messaging';
+import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Linking, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import type { PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
 import { useTheme } from '@/hooks/use-theme';
 
-async function requestPushPermission(messaging: ReturnType<typeof getMessaging>) {
-  if (Platform.OS === 'ios') {
-    const status = await requestPermission(messaging);
-    return status === AuthorizationStatus.AUTHORIZED || status === AuthorizationStatus.PROVISIONAL
-      ? 'granted'
-      : 'blocked';
-  }
-
-  if (Number(Platform.Version) < 33) return 'granted';
-  const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-  if (await PermissionsAndroid.check(permission)) return 'granted';
-  const status = await PermissionsAndroid.request(permission);
-  return status === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ? 'blocked' : status;
-}
-
-export function PushNotificationSettings() {
+export function PushNotificationSettings({ status, onEnable, testToken }: {
+  status: PushRegistrationStatus; onEnable: () => void; testToken?: string;
+}) {
   const theme = useTheme();
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'blocked' | 'denied' | 'enabled' | 'error'>('idle');
-  const [testToken, setTestToken] = useState('');
-
+  const busy = status === 'syncing';
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
-
-  async function enable() {
-    setBusy(true);
-    try {
-      const messaging = getMessaging();
-      const permission = await requestPushPermission(messaging);
-      if (permission !== 'granted') {
-        setStatus(permission);
-        return;
-      }
-
-      if (Platform.OS === 'ios' && !isDeviceRegisteredForRemoteMessages(messaging)) {
-        await registerDeviceForRemoteMessages(messaging);
-      }
-      const token = await getToken(messaging);
-      await setAutoInitEnabled(messaging, true);
-      if (__DEV__) setTestToken(token);
-      setStatus('enabled');
-    } catch (error) {
-      if (__DEV__) console.warn('Push registration failed', error);
-      setStatus('error');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const description = {
     idle: 'Allow this device to receive push notifications.',
+    syncing: 'Registering this device for alarm notifications…',
+    'sign-in-required': 'Sign out and sign in again to activate mobile push notifications.',
     blocked: 'Allow notifications for Vensar Solar in your device settings, then return here.',
     denied: 'Notification permission was declined.',
-    enabled: 'This device is registered for Firebase push notifications.',
-    error: 'Could not register this device. Try again.',
+    enabled: 'This device is registered for solar alarm notifications.',
+    'server-unavailable': 'The Solar server does not expose push registration yet.',
+    'connection-error': 'Could not reach the Solar server. Try again.',
+    'device-error': 'Firebase could not get a push token for this device. Check the installed app’s push configuration.',
+    error: 'The Solar server could not register this device. Try again.',
   }[status];
-  const action = busy ? 'Enabling…' : status === 'enabled' ? 'Notification settings' : 'Enable notifications';
+  const opensSettings = status === 'enabled' || status === 'blocked';
+  const action = busy ? 'Enabling…' : opensSettings ? 'Notification settings' : ['error', 'connection-error', 'device-error', 'server-unavailable'].includes(status) ? 'Try again' : 'Enable notifications';
 
   return (
     <View style={[styles.section, { borderColor: theme.border }]}>
@@ -72,21 +35,47 @@ export function PushNotificationSettings() {
       <ThemedText variant="body" accessibilityLiveRegion="polite" style={{ color: theme.textSecondary }}>
         {description}
       </ThemedText>
-      <Pressable accessibilityRole="button" disabled={busy}
-        onPress={() => status === 'enabled' ? void Linking.openSettings().catch(() => {}) : void enable()}
-        style={styles.action}>
-        <ThemedText variant="bodyStrong" style={{ color: theme.primary }}>{action}</ThemedText>
-      </Pressable>
-      {status === 'blocked' && (
-        <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={styles.action}>
-          <ThemedText variant="bodyStrong" style={{ color: theme.primary }}>Open settings</ThemedText>
+      {status !== 'sign-in-required' && (
+        <Pressable accessibilityRole="button" disabled={busy}
+          onPress={() => opensSettings ? void Linking.openSettings().catch(() => {}) : onEnable()}
+          style={styles.action}>
+          <ThemedText variant="bodyStrong" style={{ color: theme.primary }}>{action}</ThemedText>
         </Pressable>
       )}
-      {__DEV__ && status === 'enabled' && !!testToken && (
-        <>
-          <ThemedText variant="bodyStrong">Firebase test token</ThemedText>
-          <ThemedText selectable variant="body">{testToken}</ThemedText>
-        </>
+      {testToken && <FirebaseTestToken token={testToken} />}
+    </View>
+  );
+}
+
+function FirebaseTestToken({ token }: { token: string }) {
+  const theme = useTheme();
+  const [result, setResult] = useState<{ token: string; copied: boolean }>();
+  const currentResult = result?.token === token ? result : undefined;
+
+  async function copyToken() {
+    try {
+      setResult({ token, copied: await Clipboard.setStringAsync(token) });
+    } catch {
+      setResult({ token, copied: false });
+    }
+  }
+
+  return (
+    <View style={[styles.testCard, { backgroundColor: theme.infoSoft, borderColor: theme.border }]}>
+      <View style={styles.tokenHeader}>
+        <ThemedText variant="labelStrong" style={styles.tokenTitle}>Firebase test token</ThemedText>
+        <Pressable accessibilityRole="button" accessibilityLabel="Copy Firebase test token"
+          onPress={() => { void copyToken(); }}
+          style={({ pressed }) => [styles.copyButton, {
+            backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+          }]}>
+          <ThemedText variant="labelStrong" themeColor="primary">{currentResult?.copied ? 'Copied' : 'Copy'}</ThemedText>
+        </Pressable>
+      </View>
+      <ThemedText numberOfLines={2} ellipsizeMode="tail" type="code" themeColor="textSecondary"
+        accessibilityLabel="Firebase test token preview">{token}</ThemedText>
+      {currentResult?.copied === false && (
+        <ThemedText variant="caption" themeColor="danger" accessibilityLiveRegion="polite">Could not copy the token. Try again.</ThemedText>
       )}
     </View>
   );
@@ -94,5 +83,11 @@ export function PushNotificationSettings() {
 
 const styles = StyleSheet.create({
   section: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two, gap: Spacing.one },
+  testCard: { padding: Spacing.compact, gap: Spacing.one, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.large, borderCurve: 'continuous' },
+  tokenHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  tokenTitle: { flex: 1, minWidth: 0 },
+  copyButton: { minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center',
+    borderRadius: Radius.medium, paddingHorizontal: Spacing.two },
   action: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
 });

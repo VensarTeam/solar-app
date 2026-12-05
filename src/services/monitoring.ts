@@ -1,4 +1,4 @@
-import type { AlarmAction, AlarmEvent, AlarmRange, AlarmSnapshot } from './alarms';
+import { recentAlarmRange, type AlarmAction, type AlarmEvent, type AlarmRange, type AlarmReference, type AlarmSnapshot } from './alarms';
 import { ApiError, logout, refreshSession, request, saveSession, type Session } from './auth';
 
 type PermissionSite = { id: string; name: string; shortName: string };
@@ -72,19 +72,50 @@ export type EnergyHistory = {
 export type PowerTrend = { points: { label: string; power: number | null; gti?: number | null }[] };
 export type PeakGeneration = { peakDate?: string | null; peakDayGenKwh: number; source: string };
 export type TrendDay = 'Today' | 'Yesterday';
+export type InverterUnit = {
+  id: string;
+  code: string;
+  validCount: number;
+  status: 'Normal' | 'Warning' | 'Critical';
+  running?: boolean;
+  workStateLabel: string | null;
+  acPower: number | null;
+  dayGen: number | null;
+};
+
 export type InverterFleet = {
   receivedAt: string | null;
   dataSource: 'live' | 'db' | 'mixed';
   summary: { lastLogTime: string | null; runningCount: number; totalCount: number; totalAcKw: number; dayGenKwh: number };
-  units: {
-    id: string;
-    code: string;
-    validCount: number;
-    status: 'Normal' | 'Warning' | 'Critical';
-    acPower: number | null;
-    dayGen: number | null;
-    workStateLabel: string | null;
-  }[];
+  units: InverterUnit[];
+};
+
+export type InverterDetails = Pick<InverterFleet, 'receivedAt' | 'dataSource' | 'summary'> & {
+  unit: InverterUnit & {
+    ratedAcKw: number | null;
+    dcPower: number | null;
+    performancePercent: number | null;
+    efficiency: number | null;
+    yesterdayGen: number | null;
+    totalGen: number | null;
+    dcVoltage: number | null;
+    dcCurrent: number | null;
+    acVoltage: number | null;
+    acTotalCurrent: number | null;
+    frequency: number | null;
+    temp: number | null;
+    powerFactor: number | null;
+    mpptChannelCount?: number;
+    stringCount: number;
+    strings: { id: string; index: number; mppt: number; current: number | null }[];
+  };
+};
+
+export type InverterTrend = {
+  radiationType: 'GTI' | 'GHI';
+  from: string;
+  to: string;
+  points: { ts: string; acPower: number | null; dcPower: number | null; radiation: number | null }[];
 };
 
 export const POLL_MS = 30_000;
@@ -113,9 +144,13 @@ export function createMonitoringClient(initial: Session) {
   let closed = false;
   let refreshing: Promise<Session> | null = null;
 
-  async function get<T>(path: string, signal: AbortSignal, method = 'GET') {
+  async function get<T>(path: string, signal: AbortSignal, method = 'GET', json?: object) {
     const send = () => request<T>(path, {
-      method, signal, headers: { Authorization: `Bearer ${session.accessToken}` },
+      method, signal, headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+        ...(json ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(json ? { body: JSON.stringify(json) } : {}),
     });
     if (closed || signal.aborted) throw new Error('Request cancelled.');
     const attemptedToken = session.accessToken;
@@ -176,6 +211,21 @@ export function createMonitoringClient(initial: Session) {
       const query = new URLSearchParams({ from: range.from, to: range.to });
       return get<AlarmSnapshot>(`/telemetry/alarms/${encodeURIComponent(id)}?${query.toString()}`, signal);
     },
+    async alarm({ projectId, eventId, startedAt }: AlarmReference, receivedAt: number, signal: AbortSignal) {
+      const path = `/telemetry/alarms/${encodeURIComponent(projectId)}`;
+      try {
+        return await get<AlarmEvent>(`${path}/${encodeURIComponent(eventId)}`, signal);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404 || signal.aborted) throw error;
+        // Older servers only expose the date-filtered alarm list.
+        const startTime = Date.parse(startedAt ?? '');
+        const range = recentAlarmRange(2, new Date(Number.isFinite(startTime) ? startTime : receivedAt));
+        const snapshot = await get<AlarmSnapshot>(`${path}?${new URLSearchParams(range)}`, signal);
+        const event = snapshot.events.find(({ id }) => id.toLowerCase() === eventId.toLowerCase());
+        if (!event) throw new Error('This alarm could not be found.');
+        return event;
+      }
+    },
     respondToAlarm: (projectId: string, eventId: string, action: AlarmAction, signal: AbortSignal) =>
       get<AlarmEvent>(`/telemetry/alarms/${encodeURIComponent(projectId)}/${encodeURIComponent(eventId)}/${action}`, signal, 'POST'),
     summary: (id: string, signal: AbortSignal) => get<PlantSummary>(`/dashboard/${encodeURIComponent(id)}/summary`, signal),
@@ -186,6 +236,14 @@ export function createMonitoringClient(initial: Session) {
     peak: (id: string, signal: AbortSignal) =>
       get<PeakGeneration>(`/dashboard/${encodeURIComponent(id)}/peak-day-gen`, signal),
     inverters: (id: string, signal: AbortSignal) => get<InverterFleet>(`/telemetry/inverter/${encodeURIComponent(id)}/units`, signal),
+    inverterDetails: (id: string, code: string, signal: AbortSignal) =>
+      get<InverterDetails>(`/telemetry/inverter/${encodeURIComponent(id)}/units/${encodeURIComponent(code)}`, signal),
+    inverterTrend: (id: string, code: string, signal: AbortSignal) =>
+      get<InverterTrend>(`/telemetry/inverter/${encodeURIComponent(id)}/units/${encodeURIComponent(code)}/trend`, signal),
+    profile: (signal: AbortSignal) => get<Session['user']>('/auth/me', signal),
+    registerPushDevice: (token: string, platform: 'ios' | 'android', signal: AbortSignal) =>
+      get<void>('/mobile/push-device', signal, 'PUT', { token, platform }),
+    unregisterPushDevice: (signal: AbortSignal) => get<void>('/mobile/push-device', signal, 'DELETE'),
     async signOut() {
       closed = true;
       const pendingRefresh = refreshing;

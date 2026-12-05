@@ -4,6 +4,7 @@ export const alarmSeverities = ['Critical', 'High', 'Medium', 'Low'] as const;
 export type AlarmStatus = typeof alarmStatuses[number];
 export type AlarmSeverity = typeof alarmSeverities[number];
 export type AlarmAction = 'ack' | 'resolve';
+export type AlarmReference = { projectId: string; eventId: string; startedAt?: string };
 export type AlarmRange = { from: string; to: string };
 export type AlarmEvent = {
   id: string;

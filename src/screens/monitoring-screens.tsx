@@ -6,28 +6,30 @@ import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState, type ComponentProps, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { ConfirmationModal } from '@/components/ui/confirmation-modal';
+import { InverterListRow } from '@/components/ui/inverter-list-row';
 import { MonitoringHeader } from '@/components/ui/monitoring-header';
+import type { PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
 import { PushNotificationSettings } from '@/components/ui/push-notification-settings';
 import { alternatingCurrentIcon, inverterIcon, solarArrayIcon, websiteChartIcon, websiteEnergyIcon, websitePlantIcon, websiteWeatherIcon } from '@/constants/monitoring-icons';
-import { Colors, DashboardSurface, DashboardTones, Gradients, MonitoringAccent, Radius, Spacing, type DashboardTone } from '@/constants/theme';
+import { Colors, DashboardSurface, DashboardTones, Gradients, MonitoringAccent, ProjectDashboardSurface, Radius, Spacing, type DashboardTone } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
+import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { energyWithCurrentReading, projectEnergy, projectGridReadings, roundReading, telemetryNumber } from '@/services/dashboard-values';
 import { type Session } from '@/services/auth';
 import {
   GENERATION_TARIFF, hasMeter, isFresh, liveMeter, meterTimestamp, POLL_MS,
-  type Meter, type MonitoringClient, type Site, type SiteReading,
+  type Meter, type MonitoringClient, type PlantSummary, type Site, type SiteReading,
 } from '@/services/monitoring';
 
 type Icon = ComponentProps<typeof Lineicons>['icon'];
-
-const inverterTone = { Normal: 'success', Warning: 'warning', Critical: 'danger' } as const;
 
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const istDay = new Intl.DateTimeFormat('en-CA', {
@@ -77,15 +79,17 @@ function meterLabel(meter: Meter | null) {
   return 'No meter data';
 }
 
-function Frame({ header, children, hideScrollIndicator = false }: {
-  header: ReactNode; children: ReactNode; hideScrollIndicator?: boolean;
+function Frame({ header, children, hideScrollIndicator = false, project = false, onRefresh }: {
+  header: ReactNode; children: ReactNode; hideScrollIndicator?: boolean; project?: boolean; onRefresh: () => Promise<unknown>;
 }) {
   const theme = useTheme();
+  const light = theme === Colors.light;
+  const refreshControl = useScreenRefresh(onRefresh);
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
-      {theme === Colors.light && <View pointerEvents="none" style={styles.sky} />}
+    <SafeAreaView edges={project ? ['top', 'bottom', 'left', 'right'] : ['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
+      {light && <View pointerEvents="none" style={styles.sky} />}
       <StatusBar style={theme === Colors.light ? 'dark' : 'light'} />
-      <ScrollView showsVerticalScrollIndicator={!hideScrollIndicator}>
+      <ScrollView showsVerticalScrollIndicator={!project && !hideScrollIndicator} refreshControl={<RefreshControl {...refreshControl} />}>
         {header}
         <View style={styles.content}>{children}</View>
       </ScrollView>
@@ -93,12 +97,16 @@ function Frame({ header, children, hideScrollIndicator = false }: {
   );
 }
 
-function MonitoringCard({ style, ...props }: ViewProps) {
+function MonitoringCard({ style, project = false, ...props }: ViewProps & { project?: boolean }) {
   const theme = useTheme();
   const light = theme === Colors.light;
+  const palette = ProjectDashboardSurface[light ? 'light' : 'dark'];
   return <View {...props} style={[
-    styles.surface, { backgroundColor: theme.backgroundElement, borderColor: light ? DashboardSurface.edge : theme.border },
-    light && styles.surfaceShadow, style,
+    styles.surface, {
+      backgroundColor: project ? palette.card : theme.backgroundElement,
+      borderColor: project ? palette.edge : light ? DashboardSurface.edge : theme.border,
+    },
+    light && (project ? styles.projectShadow : styles.surfaceShadow), style,
   ]} />;
 }
 
@@ -164,27 +172,21 @@ const weatherArtwork: Record<string, ImageSource> = {
   'Relative Humidity': require('@/assets/images/project-monitoring/humidity.png'),
 };
 
-function ProjectSection({ title, subtitle, tone, icon, artwork, children }: {
-  title: string; subtitle?: string; tone: DashboardTone; icon?: Icon; artwork?: ImageSource; children: ReactNode;
+function ProjectSection({ title, subtitle, icon, artwork, children }: {
+  title: string; subtitle?: string; icon?: Icon; artwork?: ImageSource; children: ReactNode;
 }) {
   const theme = useTheme();
-  const palette = DashboardTones[tone][theme === Colors.light ? 'light' : 'dark'];
-  const wash = `linear-gradient(118deg, ${palette.tint} 0%, ${theme.backgroundElement} 68%, ${palette.icon} 100%)`;
+  const palette = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
   return (
-    <MonitoringCard style={styles.projectSection}>
-      <View style={[styles.projectSectionHeader, { backgroundColor: palette.tint, backgroundImage: wash, borderColor: palette.border }]}>
-        <View pointerEvents="none" style={styles.sectionRings}>
-          <View style={[styles.sectionRing, { borderColor: palette.border }]}>
-            <View style={[styles.sectionInnerRing, { borderColor: palette.border }]} />
-          </View>
-        </View>
-        <View style={[styles.sectionArtwork, { backgroundColor: artwork ? Colors.light.backgroundElement : palette.icon }]}>
+    <MonitoringCard project>
+      <View style={[styles.projectSectionHeader, { borderColor: palette.separator }]}>
+        <View style={[styles.sectionArtwork, { backgroundColor: palette.inset }]} accessible={false}>
           {artwork ? <Image source={artwork} style={styles.headingImage} contentFit="contain" accessible={false} />
-            : icon && <Lineicons icon={icon} color={palette.ink} size={22} strokeWidth={1.7} />}
+            : icon && <Lineicons icon={icon} color={palette.icon} size={20} strokeWidth={1.7} />}
         </View>
         <View style={styles.grow}>
           <ThemedText variant="subheading" accessibilityRole="header">{title}</ThemedText>
-          {subtitle && <ThemedText variant="caption" style={{ color: palette.ink }}>{subtitle}</ThemedText>}
+          {subtitle && <ThemedText variant="caption">{subtitle}</ThemedText>}
         </View>
       </View>
       <View style={styles.projectSectionBody}>{children}</View>
@@ -192,24 +194,83 @@ function ProjectSection({ title, subtitle, tone, icon, artwork, children }: {
   );
 }
 
-function ProjectMetric({ label, value, detail, tone, icon, artwork, weather = false }: {
-  label: string; value: string; detail?: string; tone: DashboardTone; icon?: Icon; artwork?: ImageSource; weather?: boolean;
+function ProjectMetric({ label, value, detail, icon }: {
+  label: string; value: string; detail?: string; icon?: Icon;
 }) {
   const theme = useTheme();
-  const palette = DashboardTones[tone][theme === Colors.light ? 'light' : 'dark'];
+  const palette = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
   return (
-    <View style={[styles.projectMetric, weather && styles.weatherMetric, {
-      backgroundColor: palette.tint, borderColor: palette.border,
-    }]}>
+    <View style={[styles.projectMetric, { backgroundColor: palette.inset, borderColor: palette.separator }]}>
       <View style={styles.projectMetricLabel}>
-        {artwork ? <View style={styles.weatherArtwork}>
-          <Image source={artwork} style={styles.readingArtwork} contentFit="contain" accessible={false} />
-        </View> : icon ? <Lineicons icon={icon} size={14} color={palette.ink} strokeWidth={1.6} />
-          : <View style={[styles.projectMetricDot, { backgroundColor: palette.ink }]} />}
-        <ThemedText variant="caption" style={[styles.grow, { color: palette.ink }]}>{label}</ThemedText>
+        {icon && <Lineicons icon={icon} size={14} color={palette.icon} strokeWidth={1.6} />}
+        <ThemedText variant="caption" style={[styles.grow, { color: palette.icon }]}>{label}</ThemedText>
       </View>
       <ThemedText variant="bodyStrong" style={styles.numeric}>{value}</ThemedText>
-      {detail && <ThemedText variant="caption">{detail}</ThemedText>}
+      {detail && <ThemedText variant="caption" style={{ color: palette.icon }}>{detail}</ThemedText>}
+    </View>
+  );
+}
+
+const weatherLabels: Record<string, string> = {
+  'Ambient Temp.': 'Ambient temperature',
+  'Module Temp.': 'Module temperature',
+  'Tilted Irradiance': 'Tilted irradiance',
+  'Horizontal Irradiance': 'Horizontal irradiance',
+  'Wind Speed': 'Wind speed',
+  'Wind Direction': 'Wind direction',
+  'Relative Humidity': 'Relative humidity',
+};
+
+function WeatherReadings({ readings }: { readings: PlantSummary['weather'] }) {
+  const theme = useTheme();
+  const palette = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
+  const available = readings.filter(({ value }) => value.trim() && value.trim() !== '—');
+  const featured = [
+    available.find(({ label }) => label === 'Tilted Irradiance')
+      ?? available.find(({ label }) => label === 'Horizontal Irradiance'),
+    available.find(({ label }) => label === 'Ambient Temp.')
+      ?? available.find(({ label }) => label === 'Module Temp.'),
+  ].filter((item) => item !== undefined);
+  const details = readings.filter((item) => !featured.includes(item));
+
+  if (!available.length) return <ThemedText variant="label" themeColor="textSecondary">No weather readings available.</ThemedText>;
+
+  return (
+    <View style={styles.weatherContent}>
+      {!!featured.length && (
+        <View style={[styles.weatherHighlights, { backgroundColor: palette.inset, borderColor: palette.separator }]}>
+          {featured.map(({ label, value, unit }, index) => (
+            <View key={label} style={[styles.weatherHighlight, index > 0 && styles.weatherHighlightDivider, { borderColor: palette.separator }]}>
+              <ThemedText variant="caption" style={{ color: palette.icon }}>{weatherLabels[label] ?? label}</ThemedText>
+              <View style={styles.weatherValueGroup}>
+                <ThemedText variant="tileMetric" style={styles.numeric}>{value}</ThemedText>
+                {!!unit && <ThemedText variant="caption" style={[styles.weatherUnit, { color: palette.icon }]}>{unit}</ThemedText>}
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+      {!!details.length && (
+        <View>
+          {details.map(({ label, value, unit }, index) => {
+            const hasValue = value.trim() !== '' && value.trim() !== '—';
+            return (
+              <View key={label} style={[styles.weatherRow, index > 0 && styles.weatherRowDivider, { borderColor: palette.separator }]}>
+                <View style={[styles.weatherRowIcon, { backgroundColor: palette.inset }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  {weatherArtwork[label]
+                    ? <Image source={weatherArtwork[label]} style={styles.weatherIconImage} contentFit="contain" accessible={false} />
+                    : <Lineicons icon={websiteWeatherIcon} size={15} color={palette.icon} strokeWidth={1.6} />}
+                </View>
+                <ThemedText variant="label" themeColor="textSecondary" style={styles.grow}>{weatherLabels[label] ?? label}</ThemedText>
+                <ThemedText variant="labelStrong" style={[styles.numeric, styles.weatherReading]}>
+                  {hasValue ? value : '—'}
+                  {hasValue && !!unit && <ThemedText variant="caption">{` ${unit}`}</ThemedText>}
+                </ThemedText>
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
@@ -322,12 +383,14 @@ function livePowerLabel(kw: number | null) {
   return amount(kw === null ? null : Math.round(kw), 'kW');
 }
 
-function SummaryGrid({ figures }: {
+function SummaryGrid({ figures, project = false }: {
+  project?: boolean;
   figures: readonly { label: string; value: string; detail?: string; tone?: DashboardTone; live?: boolean; icon?: Icon }[];
 }) {
   const theme = useTheme();
+  const projectSurface = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
   return (
-    <MonitoringCard style={styles.summaryCard}>
+    <MonitoringCard project={project} style={styles.summaryCard}>
       {[figures.slice(0, 2), figures.slice(2)].map((row, index) => (
         <View key={row[0].label} style={[styles.summaryRow, index > 0 && styles.summaryRowDivider, { borderColor: theme.border }]}>
           {row.map(({ label, value, detail, tone, live, icon }, column) => {
@@ -336,8 +399,8 @@ function SummaryGrid({ figures }: {
               <View key={label} style={[styles.summaryItem, column > 0 && styles.summaryColumnDivider, { borderColor: theme.border }]}>
                 <View style={styles.powerLabel}>
                   <View style={styles.summaryLabel}>
-                    {icon && <View accessible={false} style={[styles.summaryIcon, { backgroundColor: palette?.tint ?? theme.infoSoft }]}>
-                      <Lineicons icon={icon} size={14} strokeWidth={1.8} color={palette?.ink ?? theme.primary} />
+                    {icon && <View accessible={false} style={[styles.summaryIcon, { backgroundColor: palette?.tint ?? (project ? projectSurface.inset : theme.infoSoft) }]}>
+                      <Lineicons icon={icon} size={14} strokeWidth={1.8} color={palette?.ink ?? (project ? projectSurface.icon : theme.primary)} />
                     </View>}
                     <ThemedText variant="labelStrong" style={[styles.metricTitle, palette && { color: palette.ink }]}>{label}</ThemedText>
                   </View>
@@ -358,20 +421,22 @@ function EnergyFeature({ today, yesterday, lifetime, detail, partial, project = 
   today: string; yesterday: string; lifetime: string; detail?: string; partial?: string | null; project?: boolean;
 }) {
   const theme = useTheme();
+  const light = theme === Colors.light;
+  const projectSurface = ProjectDashboardSurface[light ? 'light' : 'dark'];
   return (
-    <MonitoringCard style={styles.energyFeature}>
+    <MonitoringCard project={project} style={styles.energyFeature}>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.featureWash, {
-        backgroundImage: theme === Colors.light ? Gradients.monitoringFeature : Gradients.monitoringFeatureDark,
+        backgroundImage: project ? projectSurface.energyWash : light ? Gradients.monitoringFeature : Gradients.monitoringFeatureDark,
       }]} />
       <View style={styles.heading}>
         <View style={styles.grow}>
-          <ThemedText variant="labelStrong" themeColor="solarEyebrow">{project ? 'Today’s Energy' : 'Today’s Total Energy'}</ThemedText>
+          <ThemedText variant="labelStrong" themeColor="solarEyebrow" style={project && { color: DashboardTones.dawn[light ? 'light' : 'dark'].ink }}>{project ? 'Today’s Energy' : 'Today’s Total Energy'}</ThemedText>
           <ThemedText variant="tileMetric" style={styles.numeric}>{today}</ThemedText>
           {detail && <ThemedText variant="caption">{detail}</ThemedText>}
         </View>
         <IconTile icon={Sun1Stroke} solar compact={project} />
       </View>
-      <View style={[styles.featureSecondary, { borderColor: theme.solarOutline }]}>
+      <View style={[styles.featureSecondary, { borderColor: project ? projectSurface.separator : theme.solarOutline }]}>
         <Figure label={project ? 'Yesterday’s Energy' : 'Yesterday’s Total Energy'} value={yesterday} />
         <Figure label="Total Energy" value={lifetime} />
       </View>
@@ -515,13 +580,13 @@ function ProjectPreviewList({ readings, onOpen, onViewProjects }: {
   );
 }
 
-export function PortfolioScreen({ resource, onOpen, directory = false, onViewProjects, onAccount, initials, showWelcome = false }: {
+export function PortfolioScreen({ resource, onOpen, directory = false, onViewProjects, onNotifications, hasUnreadNotifications, showWelcome = false }: {
   resource: ReturnType<typeof useMonitoringData<SiteReading[]>>;
   onOpen: (site: Site) => void;
   directory?: boolean;
   onViewProjects?: () => void;
-  onAccount?: () => void;
-  initials?: string;
+  onNotifications?: () => void;
+  hasUnreadNotifications?: boolean;
   showWelcome?: boolean;
 }) {
   const theme = useTheme();
@@ -539,9 +604,9 @@ export function PortfolioScreen({ resource, onOpen, directory = false, onViewPro
   const refreshNow = () => { void refresh(); };
 
   return (
-    <Frame hideScrollIndicator header={<MonitoringHeader title={directory ? 'Projects' : 'Dashboard'}
+    <Frame hideScrollIndicator onRefresh={refresh} header={<MonitoringHeader title={directory ? 'Projects' : 'Dashboard'}
       subtitle={directory ? 'Monitor your solar sites' : 'Your solar portfolio at a glance'}
-      onAccount={onAccount} initials={initials} showWelcome={!directory && showWelcome} />}>
+      onNotifications={onNotifications} hasUnreadNotifications={hasUnreadNotifications} showWelcome={!directory && showWelcome} />}>
       {!data && !error && <State label="Loading your projects…" loading />}
       {error && <State label={data ? 'Could not refresh projects' : 'Could not load projects'} detail={error} retry={refreshNow} />}
       {data && count === 0 && <State label="No projects assigned" detail="Ask your administrator to give you access to a solar project." />}
@@ -572,9 +637,12 @@ export function PortfolioScreen({ resource, onOpen, directory = false, onViewPro
   );
 }
 
-export function SiteScreen({ site, client, onBack }: { site: Site; client: MonitoringClient; onBack: () => void }) {
+export function SiteScreen({ site, client, onBack, onOpenInverter }: {
+  site: Site; client: MonitoringClient; onBack: () => void; onOpenInverter: (code: string) => void;
+}) {
   const focused = useIsFocused();
   const theme = useTheme();
+  const projectSurface = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
   const loadMeter = useCallback((signal: AbortSignal) => client.meter(site.id, signal), [client, site.id]);
   const loadPlant = useCallback((signal: AbortSignal) => client.summary(site.id, signal), [client, site.id]);
   const loadEnergy = useCallback((signal: AbortSignal) => client.energy(site.id, signal), [client, site.id]);
@@ -638,38 +706,40 @@ export function SiteScreen({ site, client, onBack }: { site: Site; client: Monit
   const peakLabel = peakDate && /^\d{4}-\d{2}-\d{2}$/.test(peakDate) ? peakDate.split('-').reverse().join('/') : null;
 
   return (
-    <Frame header={<MonitoringHeader title={site.shortName || site.name} onBack={onBack}
+    <Frame project onRefresh={() => Promise.all([
+      meterState.refresh(), plant.refresh(), peak.refresh(), energy.refresh(), monthEnergy.refresh(), inverters.refresh(),
+    ])} header={<MonitoringHeader title={site.shortName || site.name} onBack={onBack}
       subtitle={site.shortName && site.shortName !== site.name ? site.name : undefined} />}>
       {meterState.error && <State label="Could not refresh meter" detail={meterState.error} retry={meterState.refresh} />}
       {!meterState.data && !meterState.error && <State label="Loading meter readings…" loading />}
-      <SummaryGrid figures={[
-        { label: 'Active Power', value: fixedAmount(activeMw, 'MW', 2), tone: 'dawn', icon: Bolt2Stroke,
+      <SummaryGrid project figures={[
+        { label: 'Active Power', value: fixedAmount(activeMw, 'MW', 2), icon: Bolt2Stroke, tone: 'sage',
           detail: meterLabel(meter), live: liveMeter(meter) },
-        { label: 'AC Capacity', value: fixedAmount(summary?.plant.capacityAcMw || site.capacityMw, 'MW', 2), tone: 'sky', icon: alternatingCurrentIcon },
-        { label: 'DC Capacity', value: fixedAmount(plant.data?.plant?.capacityDcMwp, 'MWp', 2), tone: 'indigo', icon: solarArrayIcon },
-        { label: 'Inverters', value: amount(summary?.plant.inverters?.total ?? site.inverterCount, '').trim(), tone: 'sage', icon: inverterIcon },
+        { label: 'AC Capacity', value: fixedAmount(summary?.plant.capacityAcMw || site.capacityMw, 'MW', 2), icon: alternatingCurrentIcon },
+        { label: 'DC Capacity', value: fixedAmount(plant.data?.plant?.capacityDcMwp, 'MWp', 2), icon: solarArrayIcon, tone: 'dawn' },
+        { label: 'Inverters', value: amount(summary?.plant.inverters?.total ?? site.inverterCount, '').trim(), icon: inverterIcon },
       ]} />
       <EnergyFeature project today={energyLabel(today)} yesterday={energyLabel(yesterday)} lifetime={energyLabel(lifetime, true)} />
 
       <ProjectSection title="Energy Values" subtitle={tariff == null ? 'Estimated generation revenue' : `Tariff · ₹${fixed2.format(tariff)} / kWh`}
-        tone="sage" icon={websiteEnergyIcon}>
+        icon={websiteEnergyIcon}>
         <View style={styles.projectMetrics}>
-          <ProjectMetric label="Estimated today" tone="sage" value={revenue(today, tariff, false)} detail={energyLabel(today)} />
-          <ProjectMetric label="Estimated yesterday" tone="sky" value={revenue(yesterday, tariff, false)} detail={energyLabel(yesterday)} />
+          <ProjectMetric label="Estimated today" value={revenue(today, tariff, false)} detail={energyLabel(today)} />
+          <ProjectMetric label="Estimated yesterday" value={revenue(yesterday, tariff, false)} detail={energyLabel(yesterday)} />
         </View>
         {month != null && <ReadingRow label="This month" icon={CalendarDaysStroke} detail={energyLabel(month)} value={revenue(month, tariff)} />}
         {lifetime != null && tariff != null && <ReadingRow label="Estimated revenue to date" icon={websiteEnergyIcon} value={revenue(lifetime, tariff, false)} />}
       </ProjectSection>
 
-      <ProjectSection title="Grid Readings" tone="sky" artwork={gridArtwork}>
+      <ProjectSection title="Grid Readings" artwork={gridArtwork}>
         <View style={styles.projectMetrics}>
-          <ProjectMetric label="Voltage (Avg)" tone="sky" icon={Bolt2Stroke} value={fixedAmount(grid.voltage, 'kV', 2)} />
-          <ProjectMetric label="Current (Avg)" tone="indigo" icon={alternatingCurrentIcon} value={fixedAmount(grid.current, 'A', 1)} />
-          <ProjectMetric label="Frequency" tone="sage" icon={Gauge1Stroke} value={amount(grid.frequency, 'Hz')} />
+          <ProjectMetric label="Voltage (Avg)" icon={Bolt2Stroke} value={fixedAmount(grid.voltage, 'kV', 2)} />
+          <ProjectMetric label="Current (Avg)" icon={alternatingCurrentIcon} value={fixedAmount(grid.current, 'A', 1)} />
+          <ProjectMetric label="Frequency" icon={Gauge1Stroke} value={amount(grid.frequency, 'Hz')} />
         </View>
       </ProjectSection>
 
-      <ProjectSection title="Inverter Performance" tone="indigo" artwork={inverterArtwork} subtitle={fleet?.units.length
+      <ProjectSection title="Inverter Performance" artwork={inverterArtwork} subtitle={fleet?.units.length
           ? fleetFresh ? `${fleet.summary.runningCount} of ${fleet.summary.totalCount} running`
             : ['Last available readings', timeLabel(inverterTime)].filter(Boolean).join(' · ')
           : undefined}>
@@ -678,13 +748,13 @@ export function SiteScreen({ site, client, onBack }: { site: Site; client: Monit
         {fleet?.units.length === 0 && <ThemedText variant="caption">No inverter telemetry available.</ThemedText>}
         {fleet && fleet.units.length > 0 && <>
           <View style={styles.projectMetrics}>
-            <ProjectMetric label="Total Output" tone="indigo" icon={Bolt2Stroke} value={amount(fleet.summary.totalAcKw, 'kW')} />
-            <ProjectMetric label="Day Generation" tone="sky" icon={websiteChartIcon} value={amount(fleet.summary.dayGenKwh, 'kWh')} />
+            <ProjectMetric label="Total Output" icon={Bolt2Stroke} value={amount(fleet.summary.totalAcKw, 'kW')} />
+            <ProjectMetric label="Day Generation" icon={websiteChartIcon} value={amount(fleet.summary.dayGenKwh, 'kWh')} />
           </View>
           {inverterPeak !== null && <ReadingRow label="Peak inverter day generation" icon={inverterIcon} value={amount(inverterPeak, 'kWh')} />}
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: showInverters }}
             onPress={() => setShowInverters((visible) => !visible)}
-            style={({ pressed }) => [styles.disclosure, { backgroundColor: theme.infoSoft, opacity: pressed ? 0.72 : 1 }]}>
+            style={({ pressed }) => [styles.disclosure, { backgroundColor: pressed ? projectSurface.selected : projectSurface.inset }]}>
             <ThemedText variant="labelStrong" themeColor="primary">
               {showInverters ? 'Hide inverters' : `View inverters (${fleet.units.length})`}
             </ThemedText>
@@ -692,21 +762,19 @@ export function SiteScreen({ site, client, onBack }: { site: Site; client: Monit
               <Lineicons icon={ChevronRightStroke} size={16} strokeWidth={1.8} color={theme.primary} />
             </View>
           </Pressable>
-          {showInverters && <View>
-            {fleet.units.map((unit) => (
-              <ReadingRow key={unit.id} label={unit.code}
-                tone={unit.validCount > 0 ? inverterTone[unit.status] : undefined}
-                detail={unit.validCount > 0 ? [unit.status, unit.workStateLabel].filter(Boolean).join(' · ') : 'No live reading'}
-                value={amount(unit.dayGen, 'kWh')} />
+          {showInverters && <View style={[styles.inverterList, { backgroundColor: projectSurface.inset, borderColor: projectSurface.edge }]}>
+            {fleet.units.map((unit, index) => (
+              <InverterListRow key={unit.id} unit={unit} fresh={fleetFresh && !inverters.error} divided={index > 0}
+                onPress={() => onOpenInverter(unit.code)} />
             ))}
           </View>}
         </>}
       </ProjectSection>
 
-      <ProjectSection title="Generation Summary" tone="dawn" icon={websiteChartIcon}>
+      <ProjectSection title="Generation Summary" icon={websiteChartIcon}>
         {recent && <View style={styles.projectMetrics}>
-          <ProjectMetric label="Last 7 Days Total" tone="dawn" icon={CalendarDaysStroke} value={fixedAmount(recent.weeklyTotalMwh, 'MWh', 1)} />
-          <ProjectMetric label="Daily Average" tone="sage" icon={websiteChartIcon} value={fixedAmount(recent.weeklyAverageMwh, 'MWh/day', 1)} />
+          <ProjectMetric label="Last 7 Days Total" icon={CalendarDaysStroke} value={fixedAmount(recent.weeklyTotalMwh, 'MWh', 1)} />
+          <ProjectMetric label="Daily Average" icon={websiteChartIcon} value={fixedAmount(recent.weeklyAverageMwh, 'MWh/day', 1)} />
         </View>}
         <ReadingRow label="Peak generation day" icon={Sun1Stroke} detail={peakLabel} value={energyLabel(peakKwh)} />
         {energy.error && <State label="Could not refresh generation history" retry={energy.refresh} />}
@@ -714,7 +782,7 @@ export function SiteScreen({ site, client, onBack }: { site: Site; client: Monit
         {peak.error && <State label="Could not load peak generation" retry={peak.refresh} />}
       </ProjectSection>
 
-      <ProjectSection title="Plant Status" tone="sage" icon={websitePlantIcon}
+      <ProjectSection title="Plant Status" icon={websitePlantIcon}
         subtitle={liveMeter(meter) && typeof operation?.isRunning === 'boolean'
           ? operation.isRunning ? 'Generating power' : 'No active generation' : undefined}>
         {plant.error && <State label="Could not refresh plant telemetry" retry={plant.refresh} />}
@@ -727,33 +795,41 @@ export function SiteScreen({ site, client, onBack }: { site: Site; client: Monit
         </View>
       </ProjectSection>
 
-      <ProjectSection title="Weather Monitoring" tone="sky" icon={websiteWeatherIcon} subtitle={weatherAvailable ? weatherStatus : undefined}>
-        {weatherAvailable && weather.length > 0 ? <View style={[styles.projectMetrics, styles.weatherMetrics]}>
-          {weather.map((item) => (
-            <ProjectMetric key={item.label} label={item.label} artwork={weatherArtwork[item.label]} weather
-              tone={item.label.includes('Irradiance') || item.label.includes('Temp.') ? 'dawn' : 'sky'}
-              value={item.value === '—' ? '—' : `${item.value} ${item.unit}`.trim()} />
-          ))}
-        </View> : <ThemedText variant="caption">{plant.loading ? 'Loading weather…' : 'No live weather readings.'}</ThemedText>}
+      <ProjectSection title="Weather Monitoring" icon={websiteWeatherIcon} subtitle={weatherAvailable ? weatherStatus : undefined}>
+        {weatherAvailable && weather.length > 0 ? <WeatherReadings readings={weather} />
+          : <ThemedText variant="label" themeColor="textSecondary">{plant.loading ? 'Loading weather…' : 'No live weather readings.'}</ThemedText>}
       </ProjectSection>
     </Frame>
   );
 }
 
-export function AccountScreen({ user, onSignOut }: { user: Session['user']; onSignOut: () => void }) {
+export function AccountScreen({ client, user, onSignOut, pushStatus, pushTestToken, onEnablePush, onRefreshPush }: {
+  client: MonitoringClient; user: Session['user']; onSignOut: () => void;
+  pushStatus: PushRegistrationStatus; pushTestToken?: string; onEnablePush: () => void; onRefreshPush: () => Promise<void>;
+}) {
   const theme = useTheme();
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const focused = useIsFocused();
+  const profile = useMonitoringData(client.profile, focused);
+  const account = profile.data ?? user;
   return (
-    <Frame hideScrollIndicator header={<MonitoringHeader title="Account" />}>
+    <Frame hideScrollIndicator onRefresh={() => Promise.all([profile.refresh(), onRefreshPush()])}
+      header={<MonitoringHeader title="Account" />}>
+      {profile.error && <State label="Could not refresh your profile" detail={profile.error} retry={profile.refresh} />}
       <MonitoringCard style={styles.section}>
-        <ThemedText variant="heading">{user.username || 'Signed in'}</ThemedText>
-        <ReadingRow label="Mobile number" value={user.mobile} />
-        <PushNotificationSettings />
-        <Pressable onPress={onSignOut} accessibilityRole="button" style={({ pressed }) => [
+        <ThemedText variant="heading">{account.username || 'Signed in'}</ThemedText>
+        <ReadingRow label="Mobile number" value={account.mobile} />
+        <PushNotificationSettings status={pushStatus} onEnable={onEnablePush} testToken={pushTestToken} />
+        <Pressable onPress={() => setConfirmSignOut(true)} accessibilityRole="button" style={({ pressed }) => [
           styles.action, { opacity: pressed ? 0.65 : 1 },
         ]}>
           <ThemedText variant="bodyStrong" style={{ color: theme.danger }}>Sign out</ThemedText>
         </Pressable>
       </MonitoringCard>
+      <ConfirmationModal visible={confirmSignOut} title="Sign out?"
+        message="You’ll need to sign in again to monitor your sites." confirmLabel="Sign out" tone="danger"
+        onCancel={() => setConfirmSignOut(false)}
+        onConfirm={() => { setConfirmSignOut(false); onSignOut(); }} />
     </Frame>
   );
 }
@@ -762,6 +838,7 @@ const styles = StyleSheet.create({
   frame: { flex: 1 },
   surface: { borderRadius: DashboardSurface.radius, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, padding: Spacing.three },
   surfaceShadow: { boxShadow: DashboardSurface.shadow },
+  projectShadow: { boxShadow: ProjectDashboardSurface.shadow },
   energyFeature: { padding: Spacing.compact },
   featureWash: { borderRadius: DashboardSurface.radius, borderCurve: 'continuous' },
   featureSecondary: { flexDirection: 'row', gap: Spacing.three, marginTop: Spacing.two, paddingTop: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
@@ -791,27 +868,32 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.compact },
   description: { marginTop: Spacing.one },
   iconTile: { width: 44, height: 44, borderRadius: Radius.medium, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  projectSection: { padding: Spacing.one },
-  projectSectionHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.compact, padding: Spacing.compact,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.large, borderCurve: 'continuous', overflow: 'hidden' },
-  sectionRings: { position: 'absolute', right: -19, top: -30 },
-  sectionRing: { width: 110, height: 110, borderWidth: 1, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
-  sectionInnerRing: { width: 82, height: 82, borderWidth: 1, borderRadius: Radius.pill },
-  sectionArtwork: { width: 40, height: 40, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
-  headingImage: { width: 32, height: 32 },
-  projectSectionBody: { gap: Spacing.two, paddingHorizontal: Spacing.compact, paddingTop: Spacing.compact, paddingBottom: Spacing.two },
-  readingArtwork: { width: 24, height: 24 },
+  projectSectionHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.compact,
+    paddingBottom: Spacing.compact, borderBottomWidth: StyleSheet.hairlineWidth },
+  sectionArtwork: { width: 38, height: 38, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
+  headingImage: { width: 27, height: 27, opacity: 0.86 },
+  projectSectionBody: { gap: Spacing.two, paddingTop: Spacing.compact },
   readingIcon: { width: 28, height: 28, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
   projectMetrics: { flexDirection: 'row', gap: Spacing.two },
   projectMetric: { flex: 1, minWidth: 0, gap: Spacing.half, padding: Spacing.two,
     borderRadius: Radius.medium, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth },
   projectMetricLabel: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  projectMetricDot: { width: 5, height: 5, borderRadius: Radius.pill },
-  weatherMetrics: { flexWrap: 'wrap' },
-  weatherMetric: { flexBasis: '46%', padding: Spacing.compact },
-  weatherArtwork: { width: 27, height: 27, borderRadius: Radius.small, backgroundColor: Colors.light.backgroundElement,
-    alignItems: 'center', justifyContent: 'center' },
+  weatherContent: { gap: Spacing.two },
+  weatherHighlights: {
+    flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.large, borderCurve: 'continuous',
+  },
+  weatherHighlight: { flex: 1, minWidth: 0, padding: Spacing.compact, gap: Spacing.half },
+  weatherHighlightDivider: { borderLeftWidth: StyleSheet.hairlineWidth },
+  weatherValueGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Spacing.one },
+  weatherUnit: { flexShrink: 1 },
+  weatherRow: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.one },
+  weatherRowDivider: { borderTopWidth: StyleSheet.hairlineWidth },
+  weatherRowIcon: { width: 28, height: 28, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
+  weatherIconImage: { width: 18, height: 18, opacity: 0.85 },
+  weatherReading: { maxWidth: '45%', flexShrink: 1, textAlign: 'right' },
   compactIcon: { width: 32, height: 32 },
+  inverterList: { borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.large, borderCurve: 'continuous', overflow: 'hidden' },
   disclosure: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.compact, borderRadius: Radius.medium },
   readingValue: { maxWidth: '58%', flexShrink: 1, textAlign: 'right' },
   powerLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.half },

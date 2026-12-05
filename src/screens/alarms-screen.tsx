@@ -9,7 +9,7 @@ import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -20,6 +20,7 @@ import { SolarField } from '@/components/ui/solar-field';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { Colors, DashboardSurface, Radius, Spacing } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
+import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { alarmSeverities, alarmStatuses, applyAlarmResponse, filterAlarmEvents, recentAlarmRange, type AlarmAction, type AlarmEvent,
   type AlarmRange, type AlarmSeverity, type AlarmStatus } from '@/services/alarms';
@@ -147,7 +148,7 @@ function AlarmCard({ event, onOpen }: { event: AlarmEvent; onOpen: () => void })
   );
 }
 
-function AlarmDetails({ event, onClose, onAction, busy, blocked, error }: {
+export function AlarmDetails({ event, onClose, onAction, busy, blocked, error }: {
   event: AlarmEvent; onClose: () => void; onAction: (action: AlarmAction) => void;
   busy?: AlarmAction; blocked: boolean; error?: string;
 }) {
@@ -247,6 +248,7 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
   }, [client, from, scope, selectedId, to]);
   const resource = useMonitoringData(load, focused && Boolean(selectedId), ALARM_POLL_MS);
   const { updateData } = resource;
+  const refreshControl = useScreenRefresh(() => Promise.all([retryProjects(), resource.refresh()]));
   useEffect(() => () => {
     actionRequest.current?.abort();
     actionRequest.current = null;
@@ -299,7 +301,7 @@ export function AlarmsScreen({ client, projects, projectsError, retryProjects }:
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
       <StatusBar style={theme === Colors.light ? 'dark' : 'light'} />
-      <FlatList data={filtered} keyExtractor={({ id }) => id}
+      <FlatList data={filtered} keyExtractor={({ id }) => id} refreshControl={<RefreshControl {...refreshControl} />}
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         renderItem={({ item }) => <AlarmCard event={item}
           onOpen={() => { Keyboard.dismiss(); setOpenEvent(item); }} />}

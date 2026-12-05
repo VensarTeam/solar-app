@@ -13,12 +13,15 @@
       "entitlements": {
         "aps-environment": "development"
       },
+      "infoPlist": {
+        "NSCameraUsageDescription": "Allow Vensar Solar to take a selfie for face verification when you sign in."
+      },
       "icon": "./assets/expo.icon"
     },
     "android": {
       "package": "com.solar.vensar",
       "googleServicesFile": "./config/firebase/google-services.json",
-      "permissions": ["android.permission.POST_NOTIFICATIONS"],
+      "permissions": ["android.permission.POST_NOTIFICATIONS", "android.permission.CAMERA"],
       "adaptiveIcon": {
         "backgroundColor": "#123F78",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -47,13 +50,6 @@
         "expo-build-properties",
         {
           "ios": { "useFrameworks": "dynamic" }
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "cameraPermission": "Allow Vensar Solar to take a face photo for secure sign in.",
-          "microphonePermission": false
         }
       ]
     ],
