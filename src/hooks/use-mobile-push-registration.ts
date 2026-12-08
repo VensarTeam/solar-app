@@ -8,8 +8,6 @@ import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { ApiError, ApiTransportError } from '@/services/auth';
 import type { MonitoringClient } from '@/services/monitoring';
 
-const showTestToken = __DEV__ || process.env.EXPO_PUBLIC_SHOW_FCM_TEST_TOKEN === 'true';
-
 export type PushRegistrationStatus = 'idle' | 'syncing' | 'blocked' | 'denied' | 'enabled' | 'sign-in-required' | 'server-unavailable' | 'connection-error' | 'device-error' | 'error';
 
 async function pushPermission(messaging: ReturnType<typeof getMessaging>, prompt: boolean) {
@@ -28,7 +26,6 @@ async function pushPermission(messaging: ReturnType<typeof getMessaging>, prompt
 
 export function useMobilePushRegistration(client: MonitoringClient | undefined) {
   const [status, setStatus] = useState<PushRegistrationStatus>('idle');
-  const [testRegistration, setTestRegistration] = useState<{ client: MonitoringClient; token: string }>();
   const pending = useRef<AbortController | null>(null);
 
   const sync = useCallback(async (currentClient: MonitoringClient, prompt = false) => {
@@ -42,7 +39,6 @@ export function useMobilePushRegistration(client: MonitoringClient | undefined) 
       const permission = await pushPermission(messaging, prompt);
       if (controller.signal.aborted) return;
       if (permission !== 'granted') {
-        setTestRegistration(undefined);
         setStatus(permission);
         await currentClient.unregisterPushDevice(controller.signal).catch(() => {});
         return;
@@ -53,7 +49,6 @@ export function useMobilePushRegistration(client: MonitoringClient | undefined) 
       await setAutoInitEnabled(messaging, true);
       const token = await getToken(messaging);
       if (controller.signal.aborted) return;
-      if (showTestToken) setTestRegistration({ client: currentClient, token });
       await currentClient.registerPushDevice(token, platform, controller.signal);
       if (!controller.signal.aborted) setStatus('enabled');
     } catch (error) {
@@ -65,7 +60,6 @@ export function useMobilePushRegistration(client: MonitoringClient | undefined) 
         } else if (error instanceof ApiTransportError) {
           setStatus('connection-error');
         } else {
-          setTestRegistration(undefined);
           setStatus('device-error');
           const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
           if (__DEV__ && typeof code === 'string' && /^[a-z0-9/-]+$/i.test(code)) {
@@ -99,7 +93,6 @@ export function useMobilePushRegistration(client: MonitoringClient | undefined) 
 
   return {
     status, sync, stop,
-    testToken: testRegistration && testRegistration.client === client ? testRegistration.token : undefined,
     enable: () => { if (client) void sync(client, true); },
     refresh: async () => { if (client) await sync(client); },
   };

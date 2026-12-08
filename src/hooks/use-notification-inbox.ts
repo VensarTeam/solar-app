@@ -1,8 +1,12 @@
 import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedApp } from '@react-native-firebase/messaging';
 import { File, Paths } from 'expo-file-system';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
+import { useMonitoringData } from '@/hooks/use-monitoring-data';
+import { ApiError } from '@/services/auth';
+import { setNotificationBadge, supportsNotificationBadge } from '@/services/notification-badge';
+import type { MonitoringClient } from '@/services/monitoring';
 import type { AlarmReference } from '@/services/alarms';
 
 export type AlarmSeverity = 'critical' | 'high';
@@ -14,10 +18,15 @@ export type InboxNotification = {
   timestamp: number;
   unread: boolean;
   severity?: AlarmSeverity;
+  alarmName?: string;
+  projectName?: string;
+  inverter?: string;
   alarm?: AlarmReference;
 };
 
 const HISTORY_LIMIT = 100;
+const READ_RETRY_MS = 15_000;
+const eventIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 type RemoteMessage = NonNullable<Awaited<ReturnType<typeof getInitialNotification>>>;
 
@@ -28,6 +37,20 @@ function messageText(value: unknown) {
 function alarmSeverity(value: unknown): AlarmSeverity | undefined {
   const severity = messageText(value).toLowerCase();
   if (severity === 'critical' || severity === 'high') return severity;
+}
+
+function mergeNotification(current: InboxNotification, next: InboxNotification): InboxNotification {
+  const unread = current.unread && next.unread;
+  const alarm = current.alarm ?? next.alarm;
+  const severity = next.severity ?? current.severity;
+  const alarmName = next.alarmName || current.alarmName;
+  const projectName = next.projectName || current.projectName;
+  const inverter = next.inverter || current.inverter;
+  if (unread === current.unread && alarm === current.alarm && severity === current.severity &&
+      alarmName === current.alarmName && projectName === current.projectName && inverter === current.inverter) {
+    return current;
+  }
+  return { ...current, unread, alarm, severity, alarmName, projectName, inverter };
 }
 
 function inboxFile(accountId: string, extension: 'json' | 'tmp') {
@@ -54,10 +77,16 @@ function readInbox(accountId: string): InboxNotification[] {
   return [];
 }
 
-export function useNotificationInbox(accountId: string) {
+export function useNotificationInbox(accountId: string, client: MonitoringClient) {
+  const native = Platform.OS === 'ios' || Platform.OS === 'android';
+  const remote = useMonitoringData(client.notifications, native);
   const [items, setItems] = useState<InboxNotification[]>([]);
+  const [hydrated, setHydrated] = useState(false);
   const [openedAlarmNotification, setOpenedAlarmNotification] = useState<InboxNotification>();
   const history = useRef<InboxNotification[]>([]);
+  const badgeRegistered = useRef(false);
+  const syncedReadEvents = useRef(new Set<string>());
+  const unreadCount = items.filter(({ unread }) => unread).length;
 
   const commit = useCallback((next: InboxNotification[]) => {
     history.current = next;
@@ -76,7 +105,10 @@ export function useNotificationInbox(accountId: string) {
   useEffect(() => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
     history.current = readInbox(accountId);
+    badgeRegistered.current = false;
+    syncedReadEvents.current.clear();
     setItems(history.current);
+    setHydrated(true);
     let active = true;
     function receive(message: RemoteMessage | null, opened = false) {
       if (!active || !message) return;
@@ -92,19 +124,28 @@ export function useNotificationInbox(accountId: string) {
       const eventId = messageText(message.data?.eventId) || messageText(message.data?.alarmEventId) || messageText(message.data?.alarmId);
       const alarm = projectId && eventId ? { projectId, eventId, startedAt: messageText(message.data?.startedAt) || undefined } : undefined;
       const id = recipient && alarm ? `alarm/${projectId}/${eventId}` : message.messageId || JSON.stringify([sentTime, title, body]);
+      const item: InboxNotification = {
+        id, title: title || 'Solar Energy', body, timestamp, unread: !opened,
+        severity: alarmSeverity(message.data?.severity), alarm,
+        alarmName: messageText(message.data?.alarmName) || undefined,
+        projectName: messageText(message.data?.projectName) || undefined,
+        inverter: messageText(message.data?.inverter) || undefined,
+      };
       const existing = history.current.find((entry) => entry.id === id);
       if (existing) {
-        const updated = { ...existing, alarm: existing.alarm ?? alarm, unread: existing.unread && !opened };
-        if (updated.alarm !== existing.alarm || updated.unread !== existing.unread) {
+        // Server history can contain a fuller name than the push payload.
+        const updated = mergeNotification(existing, {
+          ...item,
+          alarmName: existing.alarmName || item.alarmName,
+          projectName: existing.projectName || item.projectName,
+          inverter: existing.inverter || item.inverter,
+        });
+        if (updated !== existing) {
           commit(history.current.map((entry) => entry === existing ? updated : entry));
         }
         if (opened && updated.alarm) setOpenedAlarmNotification(updated);
         return;
       }
-      const item = {
-        id, title: title || 'Solar Energy', body, timestamp, unread: !opened,
-        severity: alarmSeverity(message.data?.severity), alarm,
-      };
       commit([item, ...history.current].sort((a, b) => b.timestamp - a.timestamp).slice(0, HISTORY_LIMIT));
       if (opened && alarm) setOpenedAlarmNotification(item);
     }
@@ -124,20 +165,86 @@ export function useNotificationInbox(accountId: string) {
     };
   }, [accountId, commit]);
 
+  useEffect(() => {
+    if (!remote.data?.length) return;
+    const entries = new Map(history.current.map((item) => [item.id, item]));
+    let changed = false;
+    for (const sent of remote.data) {
+      const id = `alarm/${sent.projectId}/${sent.eventId}`;
+      const timestamp = Date.parse(sent.sentAt);
+      if (!Number.isFinite(timestamp)) continue;
+      const item: InboxNotification = {
+        id,
+        title: `${sent.severity} solar alarm`,
+        body: '',
+        timestamp,
+        unread: !sent.readAt,
+        severity: alarmSeverity(sent.severity),
+        alarmName: messageText(sent.name) || undefined,
+        projectName: messageText(sent.projectName) || undefined,
+        inverter: messageText(sent.inverter) || undefined,
+        alarm: { projectId: sent.projectId, eventId: sent.eventId, startedAt: sent.startedAt },
+      };
+      if (sent.readAt) syncedReadEvents.current.add(sent.eventId);
+      const existing = entries.get(id);
+      const updated = existing ? mergeNotification(existing, item) : item;
+      if (updated !== existing) {
+        entries.set(id, updated);
+        changed = true;
+      }
+    }
+    if (changed) {
+      commit([...entries.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, HISTORY_LIMIT));
+    }
+  }, [remote.data, commit]);
+
+  useEffect(() => {
+    if (!hydrated || !supportsNotificationBadge) return;
+    setNotificationBadge(unreadCount);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNotificationBadge(unreadCount);
+    });
+    return () => subscription.remove();
+  }, [hydrated, unreadCount]);
+
+  useEffect(() => {
+    if (!hydrated || !supportsNotificationBadge) return;
+    const eventIds = items.flatMap(({ unread, alarm, id }) =>
+      !unread && alarm && id === `alarm/${alarm.projectId}/${alarm.eventId}` &&
+      eventIdPattern.test(alarm.eventId) && !syncedReadEvents.current.has(alarm.eventId)
+        ? [alarm.eventId] : []);
+    if (badgeRegistered.current && !eventIds.length) return;
+
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function sync() {
+      try {
+        await client.markNotificationsRead(eventIds, controller.signal);
+        if (controller.signal.aborted) return;
+        badgeRegistered.current = true;
+        eventIds.forEach((id) => syncedReadEvents.current.add(id));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status < 500 && error.status !== 429) return;
+        retry = setTimeout(() => { void sync(); }, READ_RETRY_MS);
+      }
+    }
+
+    void sync();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+    };
+  }, [client, hydrated, items]);
+
   return {
     items,
     openedAlarmNotification,
-    refresh: () => {
-      if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
-      const refreshed = readInbox(accountId);
-      const current = history.current;
-      const known = new Set(current.map(({ id }) => id));
-      history.current = [...current, ...refreshed.filter(({ id }) => !known.has(id))]
-        .sort((a, b) => b.timestamp - a.timestamp).slice(0, HISTORY_LIMIT);
-      setItems(history.current);
-    },
+    loading: native && remote.loading,
+    syncError: remote.error,
+    refresh: remote.refresh,
     clearOpenedAlarm: () => setOpenedAlarmNotification(undefined),
-    hasUnread: items.some(({ unread }) => unread),
+    unreadCount,
     markRead: (id: string) => {
       if (history.current.some((item) => item.id === id && item.unread)) {
         commit(history.current.map((item) => item.id === id ? { ...item, unread: false } : item));

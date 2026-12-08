@@ -89,7 +89,7 @@ export function FaceVerificationScreen({ verification, verifiedUser, onBack, onV
     if (!hasPermission && canRequestPermission) void beginScan();
   }
 
-  async function preparePhoto(capture: PhotoFile) {
+  const preparePhoto = useCallback(async (capture: PhotoFile) => {
     const source = `file://${capture.filePath}`;
     if (processingRef.current || cancelled.current || !mounted.current) {
       removeFacePhoto(source);
@@ -112,7 +112,11 @@ export function FaceVerificationScreen({ verification, verifiedUser, onBack, onV
       processingRef.current = false;
       if (mounted.current && !cancelled.current) setProcessing(false);
     }
-  }
+  }, []);
+
+  const handleScanFailure = useCallback((message: string) => {
+    if (!cancelled.current && !processingRef.current) setFailure({ action: 'scan', message });
+  }, []);
 
   const sendPhoto = useCallback(async () => {
     const uri = pendingPhoto.current;
@@ -156,7 +160,7 @@ export function FaceVerificationScreen({ verification, verifiedUser, onBack, onV
     return () => clearTimeout(timer);
   }, [active, failure, photo, focused, sendPhoto, verifying]);
 
-  const scanning = focused && !verifiedUser && agreed && hasPermission && !!device && !processing && !photo && !failure && active;
+  const scanning = focused && !verifiedUser && agreed && hasPermission && !!device && !photo && !failure && active;
   const denied = agreed && !!device && !requesting && !hasPermission && !failure;
   const title = verifiedUser ? 'Face verified' : !agreed ? 'Verify it’s you'
     : photo ? (verifying ? 'Verifying your selfie' : 'Review your selfie')
@@ -215,22 +219,13 @@ export function FaceVerificationScreen({ verification, verifiedUser, onBack, onV
           )}
 
           {scanning && device && <FaceScanner device={device} size={previewSize} previewHeight={previewHeight}
-            onPhoto={(capture) => { void preparePhoto(capture); }}
-            onFailure={(message) => setFailure({ action: 'scan', message })} />}
+            preparingPhoto={processing} onPhoto={preparePhoto} onFailure={handleScanFailure} />}
           {agreed && !device && <ThemedText variant="body" style={styles.subtitle}>Face verification needs an available front camera.</ThemedText>}
           {denied && <ThemedText variant="body" style={styles.subtitle}>Allow camera access to scan your face and finish signing in.</ThemedText>}
           {requesting && (
             <View style={styles.progress} accessibilityLiveRegion="polite">
               <ActivityIndicator color={WelcomeColors.action} />
               <ThemedText variant="label" style={styles.muted}>Waiting for camera access…</ThemedText>
-            </View>
-          )}
-          {processing && (
-            <View style={styles.review}>
-              <FaceCaptureFrame width={previewSize} height={previewHeight}>
-                <ActivityIndicator color={WelcomeColors.surface} />
-              </FaceCaptureFrame>
-              <ThemedText variant="label" accessibilityLiveRegion="polite" style={styles.subtitle}>Preparing your selfie…</ThemedText>
             </View>
           )}
           {photo && (

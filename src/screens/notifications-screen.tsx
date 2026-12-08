@@ -1,15 +1,20 @@
-import { Bell1Stroke, Bolt2Stroke, ChevronRightStroke } from '@lineiconshq/free-icons';
+import {
+  Bell1Stroke, Bolt2Stroke, Buildings1Stroke, CheckStroke, ChevronRightStroke, StopwatchStroke,
+} from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
-import { useIsFocused } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { DataStatus } from '@/components/ui/data-status';
 import { MonitoringHeader } from '@/components/ui/monitoring-header';
-import { Colors, DashboardSurface, DashboardTones, Gradients, Radius, Spacing } from '@/constants/theme';
-import type { AlarmSeverity, InboxNotification } from '@/hooks/use-notification-inbox';
+import { SolarButton } from '@/components/ui/solar-button';
+import { inverterIcon } from '@/constants/monitoring-icons';
+import { AlarmSeverityColors, Colors, DashboardSurface, DashboardTones, Gradients, NotificationUnread, Radius, Spacing } from '@/constants/theme';
+import type { InboxNotification } from '@/hooks/use-notification-inbox';
 import { useScreenRefresh } from '@/hooks/use-screen-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
@@ -21,29 +26,65 @@ const date = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 
-const examples = [
-  { severity: 'critical', title: 'Grid power outage', body: 'INV-01 stopped exporting power after a grid interruption.' },
-  { severity: 'high', title: 'Inverter temperature high', body: 'INV-04 reported an internal temperature above its operating threshold.' },
-] satisfies { severity: AlarmSeverity; title: string; body: string }[];
-
-function AlarmLabel({ severity }: { severity: AlarmSeverity }) {
+function NotificationRow({ item, onPress }: { item: InboxNotification; onPress: () => void }) {
   const theme = useTheme();
-  const critical = severity === 'critical';
-  const ink = critical ? theme.danger : (theme === Colors.light ? DashboardTones.dawn.light.ink : theme.warning);
+  const light = theme === Colors.light;
+  const scheme = light ? 'light' : 'dark';
+  const sky = DashboardTones.sky[scheme];
+  const severity = item.severity === 'critical' ? 'Critical' : item.severity === 'high' ? 'High' : undefined;
+  const colors = severity ? AlarmSeverityColors[scheme][severity] : sky;
+  const title = item.alarmName || item.title;
+  const timestamp = date.format(item.timestamp);
+  const fallbackBody = !item.projectName && !item.inverter ? item.body : undefined;
+
   return (
-    <ThemedText variant="labelStrong" style={[styles.alarmLabel, {
-      color: ink, backgroundColor: critical ? theme.dangerSoft : theme.warningSoft,
-    }]}>
-      {critical ? 'Critical' : 'High'}
-    </ThemedText>
+    <Pressable accessibilityRole="button"
+      accessibilityLabel={[item.unread ? 'Unread' : null, title, severity, item.projectName, item.inverter, fallbackBody, timestamp].filter(Boolean).join(', ')}
+      accessibilityHint={item.alarm ? 'Opens alarm details' : item.unread ? 'Marks as read' : undefined}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, {
+        backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+        borderColor: item.unread ? sky.border : light ? DashboardSurface.edge : theme.border,
+      }, light && item.unread && styles.shadow]}>
+      <View style={[styles.rowIcon, { backgroundColor: colors.tint }]} importantForAccessibility="no-hide-descendants">
+        <Lineicons icon={item.severity ? Bolt2Stroke : Bell1Stroke} size={20} color={colors.ink} strokeWidth={1.8} />
+        {item.unread && <View style={[styles.unreadDot, { borderColor: theme.backgroundElement }]} />}
+      </View>
+      <View style={styles.message}>
+        <View style={styles.titleRow}>
+          <ThemedText variant="bodyStrong" style={styles.detailText}>{title}</ThemedText>
+          {severity && <ThemedText variant="caption" style={[styles.alarmLabel, {
+            color: colors.ink, backgroundColor: colors.tint,
+          }]}>{severity}</ThemedText>}
+        </View>
+        {item.projectName && <View style={styles.details}>
+          <Lineicons icon={Buildings1Stroke} size={15} color={theme.textSecondary} strokeWidth={1.7} />
+          <ThemedText variant="label" themeColor="textSecondary" style={styles.detailText}>{item.projectName}</ThemedText>
+        </View>}
+        <View style={styles.readingMeta}>
+          {item.inverter && <View style={styles.detailPair}>
+            <Lineicons icon={inverterIcon} size={15} color={theme.textSecondary} strokeWidth={1.7} />
+            <ThemedText variant="caption" style={styles.detailText}>{item.inverter}</ThemedText>
+          </View>}
+          <View style={styles.detailPair}>
+            <Lineicons icon={StopwatchStroke} size={14} color={theme.textSecondary} strokeWidth={1.7} />
+            <ThemedText variant="caption" style={styles.detailText}>{timestamp}</ThemedText>
+          </View>
+        </View>
+        {!!fallbackBody && <ThemedText variant="label" themeColor="textSecondary">{fallbackBody}</ThemedText>}
+      </View>
+      {item.alarm && <Lineicons icon={ChevronRightStroke} size={17} color={theme.textSecondary} strokeWidth={1.7} />}
+    </Pressable>
   );
 }
 
-export function NotificationsScreen({ client, items, hasUnread, onRefresh, onMarkRead, onMarkAllRead, openedAlarm, onDismissOpenedAlarm, onBack }: {
+export function NotificationsScreen({ client, items, unreadCount, onRefresh, loading, syncError, onMarkRead, onMarkAllRead, openedAlarm, onDismissOpenedAlarm, onBack }: {
   client: MonitoringClient;
   items: InboxNotification[];
-  hasUnread: boolean;
-  onRefresh: () => void;
+  unreadCount: number;
+  onRefresh: () => Promise<void>;
+  loading: boolean;
+  syncError?: string;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   openedAlarm?: InboxNotification;
@@ -54,10 +95,11 @@ export function NotificationsScreen({ client, items, hasUnread, onRefresh, onMar
   const light = theme === Colors.light;
   const scheme = light ? 'light' : 'dark';
   const sky = DashboardTones.sky[scheme];
-  const dawn = DashboardTones.dawn[scheme];
   const [selectedInboxItem, setSelected] = useState<InboxNotification>();
   const selected = openedAlarm ?? selectedInboxItem;
   const refreshControl = useScreenRefresh(onRefresh);
+  const hasUnread = unreadCount > 0;
+  useFocusEffect(useCallback(() => { void onRefresh(); }, [onRefresh]));
 
   function closeDetails() {
     setSelected(undefined);
@@ -86,61 +128,37 @@ export function NotificationsScreen({ client, items, hasUnread, onRefresh, onMar
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
-        ListHeaderComponent={hasUnread ? (
-          <Pressable accessibilityRole="button" onPress={onMarkAllRead}
-            style={({ pressed }) => [styles.readAction, { backgroundColor: pressed ? sky.icon : sky.tint, borderColor: sky.border }]}>
-            <ThemedText variant="labelStrong" style={{ color: sky.ink }}>Mark all as read</ThemedText>
-          </Pressable>
+        ListHeaderComponent={hasUnread || (syncError && items.length > 0) ? (
+          <View style={styles.listHeader}>
+            {hasUnread && <View style={styles.toolbar}>
+              <View style={styles.unreadSummary}>
+                <View style={styles.summaryDot} />
+                <ThemedText variant="labelStrong" themeColor="danger">{unreadCount} unread</ThemedText>
+              </View>
+              <SolarButton title="Mark all as read" icon={CheckStroke} variant="secondary" size="compact"
+                onPress={onMarkAllRead} style={styles.readAction} />
+            </View>}
+            {syncError && <DataStatus label="Couldn’t refresh notifications" retry={refreshControl.onRefresh}
+              retrying={refreshControl.refreshing} />}
+          </View>
         ) : undefined}
-        ListEmptyComponent={(
-          <View style={[styles.empty, { backgroundColor: theme.backgroundElement, borderColor: theme.border }, light && styles.shadow]}>
+        ListEmptyComponent={syncError ? (
+          <DataStatus label="Couldn’t load notifications" detail={syncError} retry={refreshControl.onRefresh}
+            retrying={refreshControl.refreshing} />
+        ) : (
+          <View style={styles.empty}>
             <View style={[styles.emptyIcon, { backgroundColor: sky.tint, borderColor: sky.border }]}>
-              <Lineicons icon={Bell1Stroke} size={29} color={sky.ink} strokeWidth={1.7} />
+              {loading ? <ActivityIndicator color={sky.ink} /> : <Lineicons icon={Bell1Stroke} size={27} color={sky.ink} strokeWidth={1.7} />}
             </View>
-            <ThemedText variant="subheading">No notifications yet</ThemedText>
-            <ThemedText variant="label" themeColor="textSecondary" style={styles.center}>New push notifications will appear here as they arrive in the app.</ThemedText>
+            <ThemedText variant="subheading" accessibilityLiveRegion="polite" style={styles.center}>
+              {loading ? 'Checking notifications…' : 'No notifications yet'}
+            </ThemedText>
+            {!loading && <ThemedText variant="label" themeColor="textSecondary" style={styles.center}>
+              High and Critical alarm alerts will appear here.
+            </ThemedText>}
           </View>
         )}
-        ListFooterComponent={(
-          <View style={styles.examples}>
-            <ThemedText variant="subheading" accessibilityRole="header">Sample alarms</ThemedText>
-            {examples.map(({ severity, title, body }) => (
-              <View key={severity} style={[styles.row, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-                <View style={[styles.rowIcon, { backgroundColor: severity === 'critical' ? theme.dangerSoft : theme.warningSoft }]} accessible={false}>
-                  <Lineicons icon={Bolt2Stroke} size={18} color={severity === 'critical' ? theme.danger : dawn.ink} strokeWidth={1.7} />
-                </View>
-                <View style={styles.message}>
-                  <AlarmLabel severity={severity} />
-                  <ThemedText variant="bodyStrong">{title}</ThemedText>
-                  <ThemedText variant="label" themeColor="textSecondary">{body}</ThemedText>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button"
-            accessibilityHint={item.alarm ? 'Opens alarm details and marks this notification as read' : 'Marks this notification as read'}
-            onPress={() => openNotification(item)}
-            style={({ pressed }) => [styles.row, {
-              backgroundColor: pressed ? theme.backgroundSelected : item.unread ? sky.tint : theme.backgroundElement,
-              borderColor: item.unread ? sky.border : theme.border,
-            }, light && styles.shadow]}>
-            <View style={[styles.rowIcon, { backgroundColor: item.unread ? sky.icon : sky.tint }]}>
-              <Lineicons icon={Bell1Stroke} size={19} color={sky.ink} strokeWidth={1.7} />
-            </View>
-            <View style={styles.message}>
-              {item.severity && <AlarmLabel severity={item.severity} />}
-              <ThemedText variant="bodyStrong">{item.title}</ThemedText>
-              {!!item.body && <ThemedText variant="label" themeColor="textSecondary">{item.body}</ThemedText>}
-              <View style={styles.meta}>
-                <ThemedText variant="caption">{date.format(item.timestamp)}</ThemedText>
-                {item.unread && <ThemedText variant="caption" style={{ color: dawn.ink }}>Unread</ThemedText>}
-              </View>
-            </View>
-            {item.alarm && <Lineicons icon={ChevronRightStroke} size={18} color={sky.ink} strokeWidth={1.7} />}
-          </Pressable>
-        )}
+        renderItem={({ item }) => <NotificationRow item={item} onPress={() => openNotification(item)} />}
       />
     </SafeAreaView>
   );
@@ -209,21 +227,33 @@ function AlarmLookupStatus({ message, loading, onRetry, onClose }: {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   sky: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.monitoringSky },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', padding: Spacing.comfortable, gap: Spacing.two },
-  readAction: { alignSelf: 'flex-end', justifyContent: 'center', minHeight: 44, paddingHorizontal: Spacing.compact,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.pill },
-  empty: { alignItems: 'center', padding: Spacing.four, paddingVertical: Spacing.five, gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: DashboardSurface.radius, borderCurve: 'continuous' },
-  emptyIcon: { width: 62, height: 62, justifyContent: 'center', alignItems: 'center', borderRadius: Radius.pill,
-    borderWidth: StyleSheet.hairlineWidth, marginBottom: Spacing.one },
+  content: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three, paddingBottom: Spacing.four, gap: Spacing.two },
+  listHeader: { gap: Spacing.two },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+    gap: Spacing.two, paddingBottom: Spacing.one },
+  unreadSummary: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  summaryDot: { width: 6, height: 6, borderRadius: Radius.pill, backgroundColor: NotificationUnread.fill },
+  readAction: { minHeight: 44, borderRadius: Radius.pill },
+  empty: { alignItems: 'center', paddingHorizontal: Spacing.four, paddingVertical: Spacing.six, gap: Spacing.two },
+  emptyIcon: { width: 56, height: 56, justifyContent: 'center', alignItems: 'center', borderRadius: Radius.extraLarge,
+    borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, marginBottom: Spacing.one },
   center: { textAlign: 'center' },
-  shadow: { boxShadow: DashboardSurface.shadow },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.compact, padding: Spacing.compact,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.large, borderCurve: 'continuous' },
-  rowIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.medium },
+  shadow: { boxShadow: DashboardSurface.selectedShadow },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.compact, padding: Spacing.compact,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.extraLarge, borderCurve: 'continuous' },
+  rowIcon: { alignSelf: 'flex-start', width: 40, height: 40, alignItems: 'center', justifyContent: 'center',
+    borderRadius: Radius.medium, borderCurve: 'continuous' },
+  unreadDot: { position: 'absolute', top: -2, right: -2, width: 11, height: 11, borderRadius: Radius.pill, borderWidth: 2,
+    backgroundColor: NotificationUnread.fill },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.two, rowGap: Spacing.half },
+  details: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  readingMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.compact, rowGap: Spacing.half },
+  detailPair: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: Spacing.one },
+  detailText: { flexShrink: 1 },
   message: { flex: 1, minWidth: 0, gap: Spacing.one },
-  examples: { gap: Spacing.two, paddingTop: Spacing.two },
-  alarmLabel: { alignSelf: 'flex-start', borderRadius: Radius.small, overflow: 'hidden', paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
+  alarmLabel: { borderRadius: Radius.pill, overflow: 'hidden',
+    paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
   lookup: { marginHorizontal: Spacing.comfortable, marginTop: Spacing.two, paddingHorizontal: Spacing.compact,
     paddingTop: Spacing.two, borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.large },
   lookupAction: { minHeight: 44, justifyContent: 'center', paddingRight: Spacing.two },

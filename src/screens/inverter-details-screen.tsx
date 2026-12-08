@@ -33,7 +33,7 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
   const theme = useTheme();
   const scheme = theme === Colors.light ? 'light' : 'dark';
   const palette = ProjectDashboardSurface[scheme];
-  const dcTint = DashboardTones.dawn[scheme];
+  const dcTint = DashboardTones.sky[scheme];
   const acTint = DashboardTones.sage[scheme];
   const { width, fontScale } = useWindowDimensions();
   const paired = Math.min(width, 600) / fontScale >= 350;
@@ -162,9 +162,9 @@ function ElectricalReadings({ unit, paired }: { unit: Inverter; paired: boolean 
   const theme = useTheme();
   const scheme = theme === Colors.light ? 'light' : 'dark';
   const palette = ProjectDashboardSurface[scheme];
-  const circuits: { title: string; icon: LineiconsProps['icon']; tone: 'dawn' | 'sage'; readings: Metric[] }[] = [
+  const circuits: { title: string; icon: LineiconsProps['icon']; tone: 'sky' | 'sage'; readings: Metric[] }[] = [
     {
-      title: 'DC input', icon: Bolt2Stroke, tone: 'dawn',
+      title: 'DC input', icon: Bolt2Stroke, tone: 'sky',
       readings: [['Voltage', unit.dcVoltage, 'V'], ['Current', unit.dcCurrent, 'A']],
     },
     {
@@ -229,7 +229,7 @@ function MpptInputs({ unit, paired }: { unit: Inverter; paired: boolean }) {
   const theme = useTheme();
   const scheme = theme === Colors.light ? 'light' : 'dark';
   const palette = ProjectDashboardSurface[scheme];
-  const tint = DashboardTones.dawn[scheme];
+  const tint = DashboardTones.sky[scheme];
   const [expanded, setExpanded] = useState<number | null>(null);
   const inputs = unit.strings ?? [];
   const groups = new Map<number, typeof inputs>();

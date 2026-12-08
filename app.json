@@ -4,7 +4,7 @@
     "slug": "SolarApp",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/solar-energy-app-icon.png",
     "scheme": "solarapp",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -15,18 +15,19 @@
       },
       "infoPlist": {
         "NSCameraUsageDescription": "Allow Vensar Solar to take a selfie for face verification when you sign in."
-      },
-      "icon": "./assets/expo.icon"
+      }
     },
     "android": {
       "package": "com.solar.vensar",
       "googleServicesFile": "./config/firebase/google-services.json",
-      "permissions": ["android.permission.POST_NOTIFICATIONS", "android.permission.CAMERA"],
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.CAMERA"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#123F78",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/solar-energy-icon-foreground.png",
+        "monochromeImage": "./assets/images/solar-energy-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -38,9 +39,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFFFFF",
-          "image": "./assets/images/vensar-logo.png",
-          "imageWidth": 220
+          "backgroundColor": "#F7FBFF",
+          "image": "./assets/images/vensar-solar-splash.png",
+          "imageWidth": 270,
+          "android": {
+            "imageWidth": 158
+          }
         }
       ],
       "expo-secure-store",
@@ -49,9 +53,12 @@
       [
         "expo-build-properties",
         {
-          "ios": { "useFrameworks": "dynamic" }
+          "ios": {
+            "useFrameworks": "dynamic"
+          }
         }
-      ]
+      ],
+      "expo-video"
     ],
     "experiments": {
       "reactCompiler": true

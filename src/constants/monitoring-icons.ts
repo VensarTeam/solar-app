@@ -1,4 +1,4 @@
-import { Bell1Stroke, DashboardSquare1Stroke, User4Stroke } from '@lineiconshq/free-icons';
+import { Bell1Stroke, CameraMovie1Stroke, DashboardSquare1Stroke, User4Stroke } from '@lineiconshq/free-icons';
 import type { LineiconsProps } from '@lineiconshq/react-native-lineicons';
 
 function monitoringIcon(name: string, path: string): LineiconsProps['icon'] {
@@ -28,6 +28,7 @@ export const monitoringTabIcons = {
   Overview: DashboardSquare1Stroke,
   Sites: solarArrayIcon,
   Alarms: Bell1Stroke,
+  CCTV: CameraMovie1Stroke,
   Account: User4Stroke,
 } as const;
 

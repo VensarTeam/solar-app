@@ -1,9 +1,12 @@
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { BrandLogoProvider } from '@/components/ui/brand-logo-row';
 import { AppNavigator } from '@/navigation/app-navigator';
 
 void SplashScreen.preventAutoHideAsync();
@@ -16,16 +19,20 @@ export default function App() {
     Geist_700Bold: require('@expo-google-fonts/geist/700Bold/Geist_700Bold.ttf'),
   });
 
-  useEffect(() => {
-    if (loaded || error) void SplashScreen.hideAsync();
-  }, [loaded, error]);
-
   if (!loaded && !error) return null;
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <AppNavigator />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <BrandLogoProvider>
+          {Platform.OS === 'android' ? (
+            <KeyboardProvider preload={false}>
+              <AppNavigator />
+            </KeyboardProvider>
+          ) : <AppNavigator />}
+        </BrandLogoProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

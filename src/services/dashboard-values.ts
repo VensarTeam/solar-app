@@ -1,4 +1,4 @@
-import type { EnergyHistory, Meter, PlantSummary } from './monitoring';
+import type { EnergyHistory, InverterFleet, Meter, PlantSummary, Site } from './monitoring';
 
 export function telemetryNumber(value: unknown): number | null {
   if (typeof value === 'string' && value.trim()) value = Number(value);
@@ -45,4 +45,41 @@ export function projectGridReadings(summary: PlantSummary | undefined, meter: Me
     current: preferSummary(summary?.kpis.gridCurrentA, read('HT_A_TOT')),
     frequency: preferSummary(summary?.kpis.gridFrequencyHz, read('HT_FREQ')),
   };
+}
+
+export function projectEquipmentHealth(site: Pick<Site, 'inverterCount' | 'stringCount'>,
+  summary?: PlantSummary['plant'], fleet?: InverterFleet) {
+  const inverterTotal = summary?.inverters?.total ?? site.inverterCount ?? fleet?.summary.totalCount ?? null;
+  const stringTotal = summary?.strings?.total ?? site.stringCount;
+  let reportedWorkStates = 0;
+  let nonRunning = 0;
+  const currents: number[] = [];
+  let strongestCurrent = 0;
+  for (const unit of fleet?.units ?? []) {
+    const code = telemetryNumber(unit.workStateCode);
+    if (code !== null) {
+      reportedWorkStates++;
+      if (code !== 0) nonRunning++;
+    }
+    for (const string of unit.strings ?? []) {
+      const current = telemetryNumber(string.current);
+      if (current === null || current < 0) continue;
+      currents.push(current);
+      strongestCurrent = Math.max(strongestCurrent, current);
+    }
+  }
+
+  // Match ProjectDashboardScreen on the website. Code 0 is running; strings
+  // below 5% of the strongest reading count against the installed total.
+  const weakStrings = strongestCurrent > 0
+    ? currents.filter((current) => (current / strongestCurrent) * 100 < 5).length
+    : 0;
+  const running = inverterTotal !== null && reportedWorkStates > 0
+    ? Math.max(0, inverterTotal - nonRunning)
+    : summary?.inverters?.running ?? (fleet?.units.length ? fleet.summary.runningCount : null);
+  const healthyStrings = stringTotal !== null && currents.length > 0
+    ? Math.max(0, stringTotal - weakStrings)
+    : summary?.strings?.healthy ?? null;
+
+  return { inverterTotal, running, stringTotal, healthyStrings };
 }

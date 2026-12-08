@@ -6,12 +6,15 @@ import { ThemedText } from '@/components/themed-text';
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
-export function StatusBadge({ label, tone = 'neutral', style }: {
-  label: string; tone?: StatusTone; style?: StyleProp<ViewStyle>;
+export function StatusBadge({ label, tone = 'neutral', colors, style }: {
+  label: string;
+  tone?: StatusTone;
+  colors?: { ink: string; tint: string };
+  style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTheme();
-  const ink = tone === 'neutral' ? theme.textSecondary : theme[tone];
-  const fill = tone === 'neutral' ? theme.backgroundSelected : theme[`${tone}Soft`];
+  const ink = colors?.ink ?? (tone === 'neutral' ? theme.textSecondary : theme[tone]);
+  const fill = colors?.tint ?? (tone === 'neutral' ? theme.backgroundSelected : theme[`${tone}Soft`]);
   return (
     <View style={[{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center',
       gap: Spacing.one, paddingHorizontal: Spacing.compact, paddingVertical: Spacing.one,

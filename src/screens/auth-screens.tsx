@@ -4,6 +4,7 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { Image as HeroImage } from 'expo-image';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, FadeIn, FadeInUp, useReducedMotion } from 'react-native-reanimated';
 
@@ -13,12 +14,14 @@ import { EmailOtpSheet } from '@/components/ui/email-otp-sheet';
 import { ForgotPasswordSheet } from '@/components/ui/forgot-password-sheet';
 import { SolarField } from '@/components/ui/solar-field';
 import { WelcomeActionButton } from '@/components/ui/welcome-action-button';
-import { Brand, Colors, Fonts, Gradients, Radius, Spacing, Typography, WelcomeColors } from '@/constants/theme';
+import { Colors, Fonts, Gradients, Spacing, WelcomeColors } from '@/constants/theme';
 import { login, type Session, type Verification } from '@/services/auth';
 
 const formEntrance = FadeInUp.duration(260).delay(70).easing(Easing.bezier(0.23, 1, 0.32, 1));
 const quietEntrance = FadeIn.duration(140);
 const loginBackground = require('@/assets/images/login-solar-dawn.jpg');
+const solarLogo = require('@/assets/images/solar-energy-wordmark.png');
+const LoginScrollView = Platform.OS === 'android' ? KeyboardAwareScrollView : ScrollView;
 
 export function LoginScreen({ onSignedIn, onFaceChallenge }: {
   onSignedIn: (session: Session) => void;
@@ -85,7 +88,12 @@ export function LoginScreen({ onSignedIn, onFaceChallenge }: {
           <View pointerEvents="none" style={loginStyles.horizonWash} />
         </View>
       </BlurTargetView>
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
+      <LoginScrollView
+        {...(Platform.OS === 'android' ? { bottomOffset: Spacing.four } : {})}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={loginStyles.scrollContent}
+      >
         <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', flexGrow: 1 }}>
           <View style={[loginStyles.hero, {
             minHeight: heroHeight,
@@ -93,12 +101,7 @@ export function LoginScreen({ onSignedIn, onFaceChallenge }: {
             paddingHorizontal: Math.max(insets.left, insets.right, Spacing.four),
           }]}>
             <BrandLogoRow compact style={loginStyles.logoRow} />
-            <View style={loginStyles.brandLockup}>
-              <ThemedText accessibilityRole="header" accessibilityLabel="Solar Energy" style={loginStyles.brandTitle}>
-                SOLAR <ThemedText style={[loginStyles.brandTitle, loginStyles.brandAccent]}>ENERGY</ThemedText>
-              </ThemedText>
-              <View accessible={false} style={loginStyles.brandRule} />
-            </View>
+            <HeroImage source={solarLogo} style={loginStyles.solarLogo} contentFit="contain" accessible accessibilityLabel="Solar Energy" />
           </View>
           <View style={loginStyles.sheet}>
             <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={59} tint="light"
@@ -148,7 +151,7 @@ export function LoginScreen({ onSignedIn, onFaceChallenge }: {
             </BlurView>
           </View>
         </View>
-      </ScrollView>
+      </LoginScrollView>
       {recoveryAttempt > 0 && <ForgotPasswordSheet key={recoveryAttempt} initialMobile={mobile}
         presented={showRecovery} onDismiss={() => setShowRecovery(false)} onReset={handlePasswordReset} />}
       {challenge?.requiredVerification === 'email_otp' && <EmailOtpSheet key={challenge.verificationToken}
@@ -160,18 +163,14 @@ export function LoginScreen({ onSignedIn, onFaceChallenge }: {
 }
 
 const loginStyles = StyleSheet.create({
+  scrollContent: { flexGrow: 1 },
   forgotPassword: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', marginTop: -12, marginBottom: -12 },
   photoFrame: { overflow: 'hidden' },
   skyWash: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.loginSky },
   horizonWash: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.loginHorizon },
   hero: { alignItems: 'center', paddingBottom: Spacing.five },
   logoRow: { maxWidth: 246, minHeight: 44 },
-  brandLockup: { alignItems: 'center', gap: Spacing.compact, marginTop: Spacing.four },
-  brandTitle: {
-    ...Typography.hero, color: Brand.navyDeep, textAlign: 'center', letterSpacing: -1.5,
-  },
-  brandAccent: { color: Brand.green },
-  brandRule: { width: 29, height: 2, borderRadius: Radius.pill, backgroundColor: Brand.orange },
+  solarLogo: { width: '94%', maxWidth: 304, height: 54, marginTop: Spacing.four },
   sheet: {
     flexGrow: 1, marginTop: -20, borderTopLeftRadius: 30, borderTopRightRadius: 30,
     backgroundColor: WelcomeColors.loginGlassBase, shadowColor: WelcomeColors.ink,

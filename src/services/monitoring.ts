@@ -1,5 +1,17 @@
 import { recentAlarmRange, type AlarmAction, type AlarmEvent, type AlarmRange, type AlarmReference, type AlarmSnapshot } from './alarms';
-import { ApiError, logout, refreshSession, request, saveSession, type Session } from './auth';
+import { ApiError, ApiTransportError, logout, refreshSession, request, saveSession, type Session } from './auth';
+
+type SentAlarmNotification = {
+  eventId: string;
+  projectId: string;
+  projectName?: string;
+  startedAt: string;
+  sentAt: string;
+  readAt?: string | null;
+  severity: 'Critical' | 'High';
+  name: string;
+  inverter: string;
+};
 
 type PermissionSite = { id: string; name: string; shortName: string };
 type ProjectRecord = {
@@ -47,7 +59,8 @@ export type Meter = {
     acCapacityKw: number | null;
   };
 };
-export type SiteReading = { site: Site; meter: Meter | null; failed: boolean };
+type SiteMeterReading = { meter: Meter | null; failed: boolean };
+export type SiteReading = SiteMeterReading & { site: Site; pending?: boolean };
 
 type WeatherTile = { label: string; value: string; unit: string };
 export type PlantSummary = {
@@ -60,7 +73,7 @@ export type PlantSummary = {
     capacityDcMwp: number;
     capacityAcMw?: number;
     inverters?: { running: number; total: number };
-    strings?: { total: number };
+    strings?: { healthy?: number; total: number };
     operation: { startTime: string | null; stopTime: string | null; isRunning?: boolean };
   };
 };
@@ -69,7 +82,7 @@ export type EnergyHistory = {
   points: { date: string; value: number; isToday: boolean }[];
   stats: { todayMwh: number; yesterdayMwh: number };
 };
-export type PowerTrend = { points: { label: string; power: number | null; gti?: number | null }[] };
+export type PowerTrend = { from: string; points: { label: string; power: number | null; ghi?: number | null; gti?: number | null }[] };
 export type PeakGeneration = { peakDate?: string | null; peakDayGenKwh: number; source: string };
 export type TrendDay = 'Today' | 'Yesterday';
 export type InverterUnit = {
@@ -78,6 +91,8 @@ export type InverterUnit = {
   validCount: number;
   status: 'Normal' | 'Warning' | 'Critical';
   running?: boolean;
+  workStateCode?: number | null;
+  strings?: { current: number | null }[];
   workStateLabel: string | null;
   acPower: number | null;
   dayGen: number | null;
@@ -139,19 +154,36 @@ export function hasMeter(meter: Meter | null): meter is Meter {
   return meter !== null && meter.validCount > 0;
 }
 
+export function monitoringErrorMessage(cause: unknown, fallback = 'Could not load data. Try again.') {
+  if (cause instanceof ApiTransportError) return cause.message;
+  if (cause instanceof ApiError) {
+    if (cause.status === 401) return 'Your session has expired. Sign in again to continue.';
+    if (cause.status === 403) return 'Your account does not have access to this data.';
+    if (cause.status === 429) return 'Too many requests. Wait a moment and try again.';
+    if (cause.status >= 500) return 'The server is temporarily unavailable. Try again shortly.';
+  }
+  return fallback;
+}
+
 export function createMonitoringClient(initial: Session) {
   let session = initial;
   let closed = false;
   let refreshing: Promise<Session> | null = null;
+  const lastMeters = new Map<string, Meter>();
+  const lastProjectRecords = new Map<string, ProjectRecord>();
 
   async function get<T>(path: string, signal: AbortSignal, method = 'GET', json?: object) {
-    const send = () => request<T>(path, {
-      method, signal, headers: {
-        Authorization: `Bearer ${session.accessToken}`,
-        ...(json ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(json ? { body: JSON.stringify(json) } : {}),
-    });
+    const send = async () => {
+      const response = await request<T>(path, {
+        method, signal, headers: {
+          Authorization: `Bearer ${session.accessToken}`,
+          ...(json ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(json ? { body: JSON.stringify(json) } : {}),
+      });
+      if (closed || signal.aborted) throw new Error('Request cancelled.');
+      return response;
+    };
     if (closed || signal.aborted) throw new Error('Request cancelled.');
     const attemptedToken = session.accessToken;
     try {
@@ -161,10 +193,17 @@ export function createMonitoringClient(initial: Session) {
       if (attemptedToken === session.accessToken) {
         refreshing ??= refreshSession(session).then(async (next) => {
           session = next;
-          if (!closed) await saveSession(next);
+          if (!closed) await saveSession(next).catch(() => {});
           return next;
         }).finally(() => { refreshing = null; });
-        await refreshing;
+        try {
+          await refreshing;
+        } catch (cause) {
+          if (cause instanceof ApiError && (cause.status === 400 || cause.status === 403)) {
+            throw new ApiError('Your session has expired.', 401);
+          }
+          throw cause;
+        }
       }
       if (closed || signal.aborted) throw new Error('Request cancelled.');
       return send();
@@ -179,29 +218,49 @@ export function createMonitoringClient(initial: Session) {
       const { projects } = await get<{ projects: PermissionSite[] }>('/permissions/menu', signal);
       const catalog = new Map<string, ProjectRecord>();
       const pendingIds = new Set(projects.map(({ id }) => id));
+      const seenIds = new Set<string>();
       const pageSize = 100;
-      for (let page = 1; pendingIds.size && !signal.aborted; page += 1) {
-        const records = await get<ProjectRecord[]>(`/projects?page=${page}&limit=${pageSize}`, signal);
-        for (const record of records) {
-          if (pendingIds.delete(record.id)) catalog.set(record.id, record);
+      let detailsIncomplete = false;
+      try {
+        for (let page = 1; pendingIds.size; page += 1) {
+          const records = await get<ProjectRecord[]>(`/projects?page=${page}&limit=${pageSize}`, signal);
+          let hasNewRecords = false;
+          for (const record of records) {
+            if (!seenIds.has(record.id)) hasNewRecords = true;
+            seenIds.add(record.id);
+            if (pendingIds.delete(record.id)) {
+              catalog.set(record.id, record);
+              lastProjectRecords.set(record.id, record);
+            }
+          }
+          if (records.length < pageSize || !hasNewRecords) break;
         }
-        if (records.length < pageSize) break;
+      } catch (cause) {
+        if (signal.aborted) throw cause;
+        detailsIncomplete = true;
       }
       const byId = new Map(projects.map((project) => [project.id, project]));
-      const ordered = [...catalog.keys(), ...pendingIds].flatMap((id) => {
+      const sites = [...catalog.keys(), ...pendingIds].flatMap((id) => {
         const project = byId.get(id);
-        return project ? [project] : [];
+        const metadata = catalog.get(id) ?? (detailsIncomplete ? lastProjectRecords.get(id) : undefined);
+        return project ? [configureSite(project, metadata)] : [];
       });
-      const readings: SiteReading[] = [];
-      for (let offset = 0; offset < ordered.length && !signal.aborted; offset += 3) {
-        const batch = ordered.slice(offset, offset + 3);
-        const results = await Promise.allSettled(batch.map((site) => meter(site.id, signal)));
+      return { sites, detailsIncomplete };
+    },
+    async siteMeters(ids: string[], signal: AbortSignal) {
+      const readings = new Map<string, SiteMeterReading>();
+      for (let offset = 0; offset < ids.length && !signal.aborted; offset += 3) {
+        const batch = ids.slice(offset, offset + 3);
+        const results = await Promise.allSettled(batch.map((id) => meter(id, signal)));
+        if (signal.aborted) break;
         results.forEach((result, index) => {
-          readings.push({
-            site: configureSite(batch[index], catalog.get(batch[index].id)),
-            meter: result.status === 'fulfilled' ? result.value : null,
-            failed: result.status === 'rejected',
-          });
+          const id = batch[index];
+          if (result.status === 'fulfilled') {
+            if (hasMeter(result.value)) lastMeters.set(id, result.value);
+            readings.set(id, { meter: result.value, failed: false });
+          } else {
+            readings.set(id, { meter: lastMeters.get(id) ?? null, failed: true });
+          }
         });
       }
       return readings;
@@ -241,11 +300,16 @@ export function createMonitoringClient(initial: Session) {
     inverterTrend: (id: string, code: string, signal: AbortSignal) =>
       get<InverterTrend>(`/telemetry/inverter/${encodeURIComponent(id)}/units/${encodeURIComponent(code)}/trend`, signal),
     profile: (signal: AbortSignal) => get<Session['user']>('/auth/me', signal),
+    notifications: (signal: AbortSignal) => get<SentAlarmNotification[]>('/mobile/notifications', signal),
+    markNotificationsRead: (eventIds: string[], signal: AbortSignal) =>
+      get<void>('/mobile/notifications/read', signal, 'PUT', { eventIds }),
     registerPushDevice: (token: string, platform: 'ios' | 'android', signal: AbortSignal) =>
       get<void>('/mobile/push-device', signal, 'PUT', { token, platform }),
     unregisterPushDevice: (signal: AbortSignal) => get<void>('/mobile/push-device', signal, 'DELETE'),
     async signOut() {
       closed = true;
+      lastMeters.clear();
+      lastProjectRecords.clear();
       const pendingRefresh = refreshing;
       await saveSession(null);
       await pendingRefresh?.catch(() => {});

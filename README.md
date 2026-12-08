@@ -54,16 +54,14 @@ update require a fresh mobile sign-in. The Firebase Apple app also needs an APNs
 authentication key configured in Firebase Console, and its Apple signing profile
 must include Push Notifications for `com.vensar.solar`.
 
-Development builds show **Firebase test token** under **Account → Push
-notifications**. Use **Copy** to paste the complete current token into Firebase
-Console's test message. To show the row in an internal release build, set
-`EXPO_PUBLIC_SHOW_FCM_TEST_TOKEN=true` when bundling that build.
-
 The backend sends push notifications for new Critical and High inverter alarms
 to sessions with project access. Tap the push or its inbox row to open that
-alarm's detail sheet. The app saves the read status locally, and signing out
-removes the server registration for that session. Configure Firebase Admin
-credentials on the backend before enabling push delivery.
+alarm's detail sheet. The app saves read status locally, and iOS builds with the
+badge module sync it to the backend so incoming alarm pushes carry the unread
+count. Enable **Badges** in the iPhone's notification settings to display it on
+the Home Screen. Marking the inbox as read clears the badge. Signing out removes
+the server registration for that session. Configure Firebase Admin credentials
+on the backend before enabling push delivery.
 
 If Xcode selects `iOS Team Provisioning Profile: *`, enable **Push Notifications**
 on the explicit `com.vensar.solar` App ID in the Apple Developer team. In the

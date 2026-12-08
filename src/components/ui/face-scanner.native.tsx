@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { CommonResolutions, usePhotoOutput, type CameraDevice, type PhotoFile } from 'react-native-vision-camera';
 import { Camera, type Face } from 'react-native-vision-camera-face-detector';
@@ -7,6 +7,10 @@ import { ThemedText } from '@/components/themed-text';
 import { Brand, Fonts, Radius, Spacing, WelcomeColors } from '@/constants/theme';
 import { observeBlink, type BlinkProgress } from '@/services/face-blink';
 import { removeFacePhoto } from '@/services/face-photo.native';
+
+// The detector creates a new native output when its wrapper renders. Keep
+// guide updates outside the camera so they do not reconfigure the session.
+const ScannerCamera = memo(Camera);
 
 type Instruction = 'align' | 'alone' | 'steady' | 'blink' | 'capture';
 const instructions: Record<Instruction, string> = {
@@ -21,10 +25,11 @@ export function FaceCaptureFrame({ width, height, children }: { width: number; h
   return <View style={[styles.preview, { width, height }]}>{children}</View>;
 }
 
-export function FaceScanner({ device, size, previewHeight, onPhoto, onFailure }: {
+export function FaceScanner({ device, size, previewHeight, preparingPhoto, onPhoto, onFailure }: {
   device: CameraDevice;
   size: number;
   previewHeight: number;
+  preparingPhoto: boolean;
   onPhoto: (photo: PhotoFile) => void;
   onFailure: (message: string) => void;
 }) {
@@ -33,6 +38,7 @@ export function FaceScanner({ device, size, previewHeight, onPhoto, onFailure }:
     containerFormat: 'jpeg',
     qualityPrioritization: 'speed',
   });
+  const outputs = useMemo(() => [output], [output]);
   const [instruction, setInstruction] = useState<Instruction>('align');
   const blink = useRef<BlinkProgress | null>(null);
   const capturing = useRef(false);
@@ -48,7 +54,7 @@ export function FaceScanner({ device, size, previewHeight, onPhoto, onFailure }:
     };
   }, []);
 
-  async function capture() {
+  const capture = useCallback(async () => {
     capturing.current = true;
     setInstruction('capture');
     let timedOut = false;
@@ -65,14 +71,14 @@ export function FaceScanner({ device, size, previewHeight, onPhoto, onFailure }:
     } finally {
       clearTimeout(timeout.current);
     }
-  }
+  }, [onFailure, onPhoto, output]);
 
-  function reset(next: Instruction) {
-    blink.current = null;
-    setInstruction(next);
-  }
+  const onFacesDetected = useCallback((faces: Face[]) => {
+    function reset(next: Instruction) {
+      blink.current = null;
+      setInstruction(next);
+    }
 
-  function onFacesDetected(faces: Face[]) {
     if (!mounted.current || !started.current || capturing.current) return;
     if (faces.length !== 1) {
       reset(faces.length === 0 ? 'align' : 'alone');
@@ -103,18 +109,27 @@ export function FaceScanner({ device, size, previewHeight, onPhoto, onFailure }:
     blink.current = result.progress;
     if (result.capture) void capture();
     else setInstruction(result.ready ? 'blink' : 'steady');
-  }
+  }, [capture, previewHeight, size]);
+
+  const onPreviewStarted = useCallback(() => { started.current = true; }, []);
+  const onPreviewStopped = useCallback(() => {
+    started.current = false;
+    blink.current = null;
+  }, []);
+  const onCameraError = useCallback(() => {
+    if (mounted.current) onFailure('The camera couldn’t scan your face. Try again.');
+  }, [onFailure]);
 
   return (
     <View style={styles.scanner}>
       <FaceCaptureFrame width={size} height={previewHeight}>
-        <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={[output]}
+        <ScannerCamera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs}
           implementationMode="compatible" resizeMode="cover" autoMode cameraFacing="front"
           mirrorMode="on" orientationSource="interface"
           performanceMode="fast" runClassifications trackingEnabled
-          onPreviewStarted={() => { started.current = true; }} onPreviewStopped={() => { started.current = false; }}
+          onPreviewStarted={onPreviewStarted} onPreviewStopped={onPreviewStopped}
           onFacesDetected={onFacesDetected}
-          onError={() => { if (mounted.current) onFailure('The camera couldn’t scan your face. Try again.'); }} />
+          onError={onCameraError} />
         <View pointerEvents="none" style={[styles.guide, {
           width: size * 0.77, height: size * 0.77,
           borderColor: instruction === 'blink' || instruction === 'capture' ? Brand.green : 'rgba(255, 255, 255, 0.88)',
@@ -126,7 +141,7 @@ export function FaceScanner({ device, size, previewHeight, onPhoto, onFailure }:
       </FaceCaptureFrame>
       <View style={styles.prompt}>
         <ThemedText variant="bodyStrong" accessibilityLiveRegion="polite" style={styles.instruction}>
-          {instructions[instruction]}
+          {preparingPhoto ? 'Preparing your selfie…' : instructions[instruction]}
         </ThemedText>
       </View>
     </View>
