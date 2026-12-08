@@ -1,85 +1,59 @@
-import { Image, useImage, type ImageRef } from 'expo-image';
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { Image } from 'expo-image';
+import { useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing, WelcomeColors } from '@/constants/theme';
 
-const vensarLogo: number = require('@/assets/images/vensar-logo.png');
-const terraSparkLogo: number = require('@/assets/images/terraspark-logo.png');
+const brands = {
+  vensar: { label: 'Vensar', source: require('@/assets/images/vensar-logo.png'), ratio: 522 / 129, width: 118 },
+  terraSpark: { label: 'TerraSpark', source: require('@/assets/images/terraspark-logo.png'), ratio: 760 / 302, width: 124 },
+} as const;
 
-const BrandImages = createContext<{ vensar: number | ImageRef; terraSpark: number | ImageRef }>({
-  vensar: vensarLogo,
-  terraSpark: terraSparkLogo,
-});
-const preloadOptions = { maxWidth: 512, onError: () => { /* The bundled source remains available. */ } };
-
-export function BrandLogoProvider({ children }: { children: ReactNode }) {
-  const vensar = useImage(vensarLogo, preloadOptions);
-  const terraSpark = useImage(terraSparkLogo, preloadOptions);
-  const images = useMemo(() => ({
-    vensar: vensar ?? vensarLogo,
-    terraSpark: terraSpark ?? terraSparkLogo,
-  }), [terraSpark, vensar]);
-
-  return <BrandImages.Provider value={images}>{children}</BrandImages.Provider>;
-}
-
-function BrandMark({ label, source, bundled, style }: {
-  label: string; source: number | ImageRef; bundled: number; style: StyleProp<ViewStyle>;
-}) {
-  const [failedSource, setFailedSource] = useState<number | ImageRef | null>(null);
-  const [bundledFailed, setBundledFailed] = useState(false);
-  const display = failedSource === source ? bundled : source;
+function BrandMark({ brand, compact }: { brand: typeof brands[keyof typeof brands]; compact: boolean }) {
+  const [failed, setFailed] = useState(false);
   return (
-    <View style={[style, styles.brandName]}>
-      {display === bundled && bundledFailed ? (
-        <ThemedText variant="labelStrong" style={styles.brandInk}>{label}</ThemedText>
+    <View style={[styles.mark, {
+      width: compact ? '100%' : brand.width,
+      maxWidth: compact ? 100 : brand.width,
+      aspectRatio: brand.ratio,
+    }]}>
+      {failed ? (
+        <ThemedText variant="labelStrong" style={styles.brandInk}>{brand.label}</ThemedText>
       ) : (
-        <Image source={display} contentFit="contain" cachePolicy="memory-disk" priority="high"
-          transition={0} style={StyleSheet.absoluteFill} accessible accessibilityLabel={label} onError={() => {
-            if (display === bundled) setBundledFailed(true);
-            else setFailedSource(display);
-          }} />
+        <Image source={brand.source} contentFit="contain" contentPosition="center" cachePolicy="memory-disk"
+          priority="high" transition={0} style={styles.image} accessible accessibilityLabel={brand.label}
+          onError={() => setFailed(true)} />
       )}
     </View>
   );
 }
 
 export function BrandLogoRow({ style, compact = false }: { style?: StyleProp<ViewStyle>; compact?: boolean }) {
-  const { vensar, terraSpark } = useContext(BrandImages);
-  if (compact) {
+  if (!compact) {
     return (
-      <View style={[styles.compactRow, style]}>
-        <View style={styles.logoSlot}>
-          <BrandMark source={vensar} bundled={vensarLogo} style={styles.vensar} label="Vensar" />
-        </View>
-        <View style={styles.separator} />
-        <View style={styles.logoSlot}>
-          <BrandMark source={terraSpark} bundled={terraSparkLogo} style={styles.terraSpark} label="TerraSpark" />
-        </View>
+      <View style={[styles.row, style]}>
+        <BrandMark brand={brands.vensar} compact={false} />
+        <BrandMark brand={brands.terraSpark} compact={false} />
       </View>
     );
   }
 
   return (
-    <View style={[styles.row, style]}>
-      <BrandMark source={vensar} bundled={vensarLogo} style={styles.regularVensar} label="Vensar" />
-      <BrandMark source={terraSpark} bundled={terraSparkLogo} style={styles.regularTerraSpark} label="TerraSpark" />
+    <View style={[styles.compactRow, style]}>
+      <View style={styles.slot}><BrandMark brand={brands.vensar} compact /></View>
+      <View style={styles.separator} />
+      <View style={styles.slot}><BrandMark brand={brands.terraSpark} compact /></View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { width: '100%', minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  regularVensar: { width: 118, height: 31 },
-  regularTerraSpark: { width: 124, height: 49 },
-  compactRow: { width: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.three },
-  logoSlot: { flex: 1, minWidth: 0, maxWidth: 112, height: 38, justifyContent: 'center' },
-  vensar: { alignSelf: 'stretch', height: 28 },
-  // The TerraSpark bolt extends above its lettering. Lift the artwork to align the wordmarks.
-  terraSpark: { alignSelf: 'stretch', height: 38, transform: [{ translateY: -3 }] },
+  compactRow: { width: '100%', minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.two },
+  slot: { flex: 1, minWidth: 0, maxWidth: 108, paddingHorizontal: Spacing.one, alignItems: 'center', justifyContent: 'center' },
+  mark: { alignItems: 'center', justifyContent: 'center' },
+  image: { width: '100%', height: '100%' },
   separator: { width: StyleSheet.hairlineWidth, flexShrink: 0, height: 25, backgroundColor: WelcomeColors.border },
-  brandName: { alignItems: 'center', justifyContent: 'center' },
   brandInk: { color: WelcomeColors.ink },
 });

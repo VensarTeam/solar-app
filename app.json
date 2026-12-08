@@ -47,7 +47,7 @@
           }
         }
       ],
-      "expo-secure-store",
+      ["expo-secure-store", { "faceIDPermission": false }],
       "@react-native-firebase/app",
       "@react-native-firebase/messaging",
       [
@@ -57,8 +57,7 @@
             "useFrameworks": "dynamic"
           }
         }
-      ],
-      "expo-video"
+      ]
     ],
     "experiments": {
       "reactCompiler": true

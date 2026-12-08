@@ -1,9 +1,10 @@
-import { Bell1Stroke, CheckStroke, Gear1Stroke, RefreshCircle1ClockwiseStroke } from '@lineiconshq/free-icons';
+import { Bell1Stroke, CheckStroke, Gear1Stroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { DataStatus } from '@/components/ui/data-status';
 import { SolarButton } from '@/components/ui/solar-button';
 import { Colors, DashboardSurface, DashboardTones, Radius, Spacing } from '@/constants/theme';
 import type { PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
@@ -16,7 +17,7 @@ const pushDetails = {
   blocked: { label: 'Blocked', description: 'Allow notifications for Vensar Solar in your device settings.' },
   denied: { label: 'Declined', description: 'Notification permission was declined.' },
   enabled: { label: 'Enabled', description: 'Solar alarm alerts are enabled on this device.' },
-  'server-unavailable': { label: 'Unavailable', description: 'The Solar server does not expose push registration yet.', retry: true },
+  'server-unavailable': { label: 'Unavailable', description: 'Push notifications are unavailable.', retry: true },
   'connection-error': { label: 'Connection issue', description: 'Could not reach the Solar server.', retry: true },
   'device-error': { label: 'Device issue', description: 'This device couldn’t set up notifications.', retry: true },
   error: { label: 'Registration failed', description: 'The Solar server could not register this device.', retry: true },
@@ -37,8 +38,8 @@ export function PushNotificationSettings({ status, onEnable }: {
   const retry = 'retry' in detail;
   const scheme = light ? 'light' : 'dark';
   const tone = DashboardTones[enabled ? 'sage' : retry || status === 'blocked' ? 'indigo' : 'sky'][scheme];
-  const action = busy ? 'Enabling…' : opensSettings ? 'Notification settings' : retry ? 'Try again' : 'Enable notifications';
-  const actionIcon = opensSettings ? Gear1Stroke : retry ? RefreshCircle1ClockwiseStroke : Bell1Stroke;
+  const action = busy ? 'Enabling…' : opensSettings ? 'Notification settings' : 'Enable notifications';
+  const actionIcon = opensSettings ? Gear1Stroke : Bell1Stroke;
 
   function handleAction() {
     if (opensSettings) {
@@ -68,10 +69,10 @@ export function PushNotificationSettings({ status, onEnable }: {
               <ThemedText variant="caption" style={{ color: tone.ink }}>{detail.label}</ThemedText>
             </View>
           </View>
-          <ThemedText variant="label" themeColor="textSecondary">{detail.description}</ThemedText>
+          {!retry && <ThemedText variant="label" themeColor="textSecondary">{detail.description}</ThemedText>}
         </View>
       </View>
-      {status !== 'sign-in-required' && (
+      {retry ? <DataStatus label={detail.description} embedded retry={handleAction} /> : status !== 'sign-in-required' && (
         <SolarButton title={action} onPress={handleAction} icon={actionIcon} loading={busy}
           variant={opensSettings ? 'secondary' : 'primary'} />
       )}

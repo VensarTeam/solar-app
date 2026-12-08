@@ -6,7 +6,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { BrandLogoProvider } from '@/components/ui/brand-logo-row';
 import { AppNavigator } from '@/navigation/app-navigator';
 
 void SplashScreen.preventAutoHideAsync();
@@ -25,13 +24,11 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style="dark" />
-        <BrandLogoProvider>
-          {Platform.OS === 'android' ? (
-            <KeyboardProvider preload={false}>
-              <AppNavigator />
-            </KeyboardProvider>
-          ) : <AppNavigator />}
-        </BrandLogoProvider>
+        {Platform.OS === 'android' ? (
+          <KeyboardProvider preload={false}>
+            <AppNavigator />
+          </KeyboardProvider>
+        ) : <AppNavigator />}
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

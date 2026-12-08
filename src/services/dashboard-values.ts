@@ -83,3 +83,31 @@ export function projectEquipmentHealth(site: Pick<Site, 'inverterCount' | 'strin
 
   return { inverterTotal, running, stringTotal, healthyStrings };
 }
+
+
+// Match the website’s daily trend envelope. Power is kW; irradiance is W/m².
+export const PROJECT_IRRADIANCE_MAX = 1200;
+
+export function projectPowerAxisMax(
+  points: readonly { power: number | null; ghi: number | null; gti: number | null }[],
+  irradianceKeys: readonly ('ghi' | 'gti')[],
+  capacityKw: number,
+) {
+  const keys = irradianceKeys.length ? irradianceKeys : ['gti'] as const;
+  const radiationAt = (point: typeof points[number]) => Math.max(0, ...keys.map((key) => point[key] ?? 0));
+  const peak = Math.max(capacityKw * 0.35, 0, ...points.map(({ power }) => power ?? 0));
+  const radiationPeak = Math.max(0, ...points.map(radiationAt));
+  const radiationFloor = Math.max(80, radiationPeak * 0.12);
+  let maximum = Math.max(peak / 0.78, capacityKw * PROJECT_IRRADIANCE_MAX / 1000, 1000);
+
+  for (const point of points) {
+    const radiation = radiationAt(point);
+    if (point.power !== null && point.power > 0 && radiation >= radiationFloor) {
+      maximum = Math.max(maximum, PROJECT_IRRADIANCE_MAX * point.power / radiation * 1.08);
+    }
+  }
+
+  const magnitude = 10 ** Math.floor(Math.log10(maximum));
+  const step = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((size) => size >= maximum / magnitude) ?? 10;
+  return step * magnitude;
+}

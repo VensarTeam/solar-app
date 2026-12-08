@@ -7,6 +7,9 @@ export const Brand = {
   red: '#B42318', violet: '#7559C8',
 } as const;
 
+/** Series colors from the website’s project TrendChart palette. */
+export const TrendSeriesColors = { power: '#168B68', ghi: '#E9654B', gti: '#D69516' } as const;
+
 /** Calm, spacious palette for the welcome and sign-in flow. */
 export const WelcomeColors = {
   canvas: '#FFFFFF',

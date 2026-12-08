@@ -93,3 +93,18 @@ The overview totals include the number of contributing sites when coverage is
 partial. Project capacity comes from the catalog. Energy counters remain visible when the
 RTU reading is stale, and freshness is shown separately. The app polls current readings every 30 seconds while
 the monitoring screen is in the foreground and supports pull-to-refresh.
+
+## App Store account and privacy links
+
+Set `EXPO_PUBLIC_SOLAR_PRIVACY_POLICY_URL` and `EXPO_PUBLIC_SOLAR_TERMS_URL`
+to the approved public HTTPS pages for Solar Energy before preparing the
+store build. The Account screen otherwise links to the company privacy
+policy and website terms. Use the Solar Energy privacy policy URL in App
+Store Connect too.
+
+Confirm which account details, face photos and templates, and push device
+identifiers are collected or retained before completing App Privacy. Give
+App Review access to an account that can complete sign-in and reach the
+monitoring screens. The account-deletion request currently opens the Vensar
+contact page. If the app supports account creation, use a dedicated deletion
+flow or a direct link to the page where users can initiate deletion.

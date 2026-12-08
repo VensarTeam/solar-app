@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 
 import { useTheme } from '@/hooks/use-theme';
 
-export function useScreenRefresh(reload: () => void | Promise<unknown>) {
+// Only pass this callback to RefreshControl. Retry buttons call reload directly.
+export function usePullToRefresh(reload: () => void | Promise<unknown>) {
   const theme = useTheme();
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(false);

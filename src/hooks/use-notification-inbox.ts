@@ -241,6 +241,7 @@ export function useNotificationInbox(accountId: string, client: MonitoringClient
     items,
     openedAlarmNotification,
     loading: native && remote.loading,
+    fetching: remote.fetching,
     syncError: remote.error,
     refresh: remote.refresh,
     clearOpenedAlarm: () => setOpenedAlarmNotification(undefined),

@@ -1,25 +1,27 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import { LineChart, type DataSet } from 'react-native-gifted-charts';
 
 import { ThemedText } from '@/components/themed-text';
-import { Colors, ProjectDashboardSurface, Radius, Spacing } from '@/constants/theme';
+import { Colors, ProjectDashboardSurface, Radius, Spacing, TrendSeriesColors } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { InverterTrend } from '@/services/monitoring';
 
 const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 const modes = ['Power', 'Irradiance'] as const;
 type SeriesKey = 'acPower' | 'dcPower' | 'radiation';
-const WIDTH = 320;
-const HEIGHT = 124;
+const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 });
+const axisNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
+const HEIGHT = 148;
 
 export function InverterTrendChart({ trend }: { trend: InverterTrend }) {
   const theme = useTheme();
   const palette = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
+  const [width, setWidth] = useState(0);
   const [mode, setMode] = useState<(typeof modes)[number]>('Power');
   const series: { key: SeriesKey; label: string; color: string }[] = mode === 'Power'
     ? [{ key: 'acPower', label: 'AC output', color: theme.success }, { key: 'dcPower', label: 'DC input', color: theme.info }]
-    : [{ key: 'radiation', label: `Solar ${trend.radiationType}`, color: theme.warning }];
+    : [{ key: 'radiation', label: `Solar ${trend.radiationType}`, color: trend.radiationType === 'GHI' ? TrendSeriesColors.ghi : TrendSeriesColors.gti }];
   const from = Date.parse(trend.from);
   const to = Date.parse(trend.to);
   const points = trend.points.map((point) => ({ ...point, stamp: Date.parse(point.ts) }))
@@ -31,6 +33,24 @@ export function InverterTrendChart({ trend }: { trend: InverterTrend }) {
   const span = to - from;
   const showPlot = values.length > 0 && span > 0;
   const labels = showPlot ? [from, from + span / 2, to].map((stamp) => time.format(stamp)) : [];
+  const plotWidth = width - 44;
+  const dataSet: DataSet[] = series.flatMap(({ key, color }, index) => {
+    const available = points.filter((point) => Number.isFinite(point[key]));
+    if (available.length === 0) return [];
+    const data = points.map((point) => ({
+      x: point.stamp - from,
+      label: ' ', // The fixed IST axis below supplies the time labels.
+      value: point[key] !== null && Number.isFinite(point[key]) ? point[key] - low : undefined,
+    }));
+    return [{
+      data, color, thickness: 2, strokeLinecap: 'round',
+      strokeDashArray: index === 1 ? [5, 3] : undefined,
+      areaChart: low === 0 && index === 0 && available.length > 1 && available.length === points.length
+        && points[0]?.stamp === from && points.at(-1)?.stamp === to,
+      startFillColor: color, endFillColor: color, startOpacity: 0.24, endOpacity: 0.02,
+      hideDataPoints: available.length > 1, dataPointsRadius: 3, dataPointsColor: color,
+    }];
+  });
   const unit = mode === 'Power' ? 'kW' : 'W/m²';
 
   return (
@@ -45,38 +65,38 @@ export function InverterTrendChart({ trend }: { trend: InverterTrend }) {
       </View>
       {showPlot ? (
         <View style={[styles.plot, { backgroundColor: palette.inset }]}>
-          <ThemedText variant="caption" style={{ color: palette.icon }}>{high} {unit}</ThemedText>
-          <Svg width="100%" height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" accessible={false}>
-            {[1, HEIGHT / 2, HEIGHT - 1].map((y) => <Line key={y} x1={0} x2={WIDTH} y1={y} y2={y}
-              stroke={palette.separator} strokeDasharray="4 4" />)}
-            {series.map(({ key, color }) => {
-              let previous = false;
-              let lastPoint: { x: number; y: number } | undefined;
-              const path = points.map((point) => {
-                const value = point[key];
-                if (value === null || !Number.isFinite(value)) { previous = false; return ''; }
-                const x = 2 + (point.stamp - from) / span * (WIDTH - 4);
-                const y = HEIGHT - 3 - (value - low) / (high - low) * (HEIGHT - 6);
-                const command = previous ? 'L' : 'M';
-                previous = true;
-                lastPoint = { x, y };
-                return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
-              }).join(' ');
-              return lastPoint && <SvgSeries key={key} path={path} color={color} last={lastPoint} />;
-            })}
-          </Svg>
           <View style={styles.axis}>
-            <ThemedText variant="caption" style={{ color: palette.icon }}>{low} {unit}</ThemedText>
-            <ThemedText variant="caption" style={{ color: palette.icon }}>IST</ThemedText>
+            <ThemedText variant="caption">{unit}</ThemedText>
+            <ThemedText variant="caption">IST</ThemedText>
           </View>
-          <View style={styles.axis}>{labels.map((label, index) => <ThemedText key={index} variant="caption" style={{ color: palette.icon }}>{label}</ThemedText>)}</View>
+          <View style={styles.viewport} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+            {plotWidth > 0 && <LineChart dataSet={dataSet} width={plotWidth} height={HEIGHT}
+              initialSpacing={4} endSpacing={4} spacing={(plotWidth - 8) / Math.max(1, points.length - 1)}
+              xOffset={0} xScale={(plotWidth - 8) / span}
+              maxValue={high - low} stepValue={(high - low) / 4} noOfSections={4}
+              showFractionalValues roundToDigits={2} formatYLabel={(label) => axisNumber.format(Number(label) + low)}
+              yAxisLabelWidth={38} yAxisTextStyle={{ color: palette.icon, fontSize: 10 }}
+              hideDataPoints={false} showDataPointsForMissingValues={false} interpolateMissingValues={false}
+              extrapolateMissingValues={false} yAxisThickness={0} xAxisThickness={0}
+              rulesColor={palette.separator} rulesType="dashed" xAxisLabelsHeight={14} disableScroll />}
+          </View>
+          <View style={styles.timeAxis}>{labels.map((label, index) => (
+            <ThemedText key={index} variant="caption" style={{ color: palette.icon }}>{label}</ThemedText>
+          ))}</View>
           <View style={styles.legend}>
-            {series.map(({ key, label, color }) => (
-              <View key={key} style={styles.legendItem}>
-                <View style={[styles.dot, { backgroundColor: color }]} />
-                <ThemedText variant="caption" style={{ color: palette.icon }}>{label}</ThemedText>
-              </View>
-            ))}
+            {series.map(({ key, label, color }) => {
+              const sample = points.findLast((point) => Number.isFinite(point[key]));
+              const value = sample?.[key];
+              return (
+                <View key={key} style={styles.legendItem}>
+                  <View style={[styles.dot, { backgroundColor: color }]} />
+                  <ThemedText variant="caption" style={{ color: palette.icon }}>{label}</ThemedText>
+                  <ThemedText variant="labelStrong" style={{ color }}>
+                    {value != null ? `${number.format(value)} ${unit}` : '—'}
+                  </ThemedText>
+                </View>
+              );
+            })}
           </View>
         </View>
       ) : <ThemedText variant="label" themeColor="textSecondary">No {mode.toLowerCase()} samples today.</ThemedText>}
@@ -84,18 +104,13 @@ export function InverterTrendChart({ trend }: { trend: InverterTrend }) {
   );
 }
 
-function SvgSeries({ path, color, last }: { path: string; color: string; last: { x: number; y: number } }) {
-  return <>
-    <Path d={path} fill="none" stroke={color} strokeWidth={2.1} strokeLinejoin="round" strokeLinecap="round" />
-    <Circle cx={last.x} cy={last.y} r={2.5} fill={color} />
-  </>;
-}
-
 const styles = StyleSheet.create({
   chart: { gap: Spacing.two },
   plot: { gap: Spacing.two, padding: Spacing.compact, borderRadius: Radius.large, borderCurve: 'continuous' },
   segment: { flexDirection: 'row', padding: Spacing.one, gap: Spacing.one, borderRadius: Radius.medium },
   option: { flex: 1, minHeight: 44, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
+  viewport: { minHeight: HEIGHT, width: '100%', overflow: 'hidden' },
+  timeAxis: { flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 38 },
   axis: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.compact },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },

@@ -82,7 +82,7 @@ export type EnergyHistory = {
   points: { date: string; value: number; isToday: boolean }[];
   stats: { todayMwh: number; yesterdayMwh: number };
 };
-export type PowerTrend = { from: string; points: { label: string; power: number | null; ghi?: number | null; gti?: number | null }[] };
+export type PowerTrend = { from: string; points: { label: string; power: number | null; irradiance?: number | null; ghi?: number | null; gti?: number | null }[] };
 export type PeakGeneration = { peakDate?: string | null; peakDayGenKwh: number; source: string };
 export type TrendDay = 'Today' | 'Yesterday';
 export type InverterUnit = {

@@ -97,10 +97,7 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
         {() => <AlarmsScreen client={client} projects={resource.data?.sites}
           projectsError={resource.error} projectsFetching={resource.fetching} retryProjects={resource.refresh} />}
       </Tabs.Screen>
-      <Tabs.Screen name="CCTV">
-        {() => <CCTVScreen userId={user.id} projects={resource.data?.sites} loading={resource.loading}
-          error={resource.error} refreshing={resource.fetching} refresh={resource.refresh} focused={focused && visibleTab === 'CCTV'} />}
-      </Tabs.Screen>
+      <Tabs.Screen name="CCTV" component={CCTVScreen} />
       <Tabs.Screen name="Account">{() => <AccountScreen client={client} user={user} onSignOut={onSignOut} pushStatus={pushStatus}
         onEnablePush={onEnablePush} onRefreshPush={onRefreshPush} />}</Tabs.Screen>
     </Tabs.Navigator>
@@ -111,7 +108,7 @@ function MonitoringNavigator({ session, client, onLogout, showWelcome, push }: {
   session: Session; client: MonitoringClient; onLogout: () => void; showWelcome: boolean;
   push: ReturnType<typeof useMobilePushRegistration>;
 }) {
-  const { items, openedAlarmNotification, clearOpenedAlarm, unreadCount, markRead, markAllRead, refresh, loading, syncError } = useNotificationInbox(session.user.id, client);
+  const { items, openedAlarmNotification, clearOpenedAlarm, unreadCount, markRead, markAllRead, refresh, loading, fetching, syncError } = useNotificationInbox(session.user.id, client);
   const unreadAlarmCount = items.filter(({ unread, alarm, alarmName, severity }) => unread && (alarm || alarmName || severity)).length;
   const signOut = () => {
     setNotificationBadge(0);
@@ -127,7 +124,7 @@ function MonitoringNavigator({ session, client, onLogout, showWelcome, push }: {
           unreadNotificationCount={unreadCount} unreadAlarmCount={unreadAlarmCount} pushStatus={push.status} onEnablePush={push.enable} onRefreshPush={push.refresh} openedAlarmId={openedAlarmNotification?.id} />}
       </MonitoringStack.Screen>
       <MonitoringStack.Screen name="Notifications">
-        {({ navigation }) => <NotificationsScreen client={client} items={items} unreadCount={unreadCount} onRefresh={refresh} loading={loading} syncError={syncError}
+        {({ navigation }) => <NotificationsScreen client={client} items={items} unreadCount={unreadCount} onRefresh={refresh} loading={loading} fetching={fetching} syncError={syncError}
           onMarkRead={markRead} onMarkAllRead={markAllRead} openedAlarm={openedAlarmNotification}
           onDismissOpenedAlarm={clearOpenedAlarm} onBack={navigation.goBack} />}
       </MonitoringStack.Screen>

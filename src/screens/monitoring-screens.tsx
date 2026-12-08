@@ -1,15 +1,15 @@
 import {
-  Bolt2Stroke, CalendarDaysStroke, ChevronRightStroke, ExitStroke, Gauge1Stroke, PhoneStroke,
-  Search1Stroke, StopwatchStroke, Sun1Stroke, User4Stroke, XmarkStroke,
+  Bolt2Stroke, CalendarDaysStroke, Camera1Stroke, ChevronRightStroke, ClipboardStroke, ExitStroke, Gauge1Stroke, PhoneStroke,
+  Search1Stroke, Shield2CheckStroke, StopwatchStroke, Sun1Stroke, Trash3Stroke, User4Stroke, XmarkStroke,
 } from '@lineiconshq/free-icons';
 import { Image, type ImageSource } from 'expo-image';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState, type ComponentProps, type ReactNode } from 'react';
-import { Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions, type ViewProps } from 'react-native';
+import { Keyboard, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions, type ViewProps } from 'react-native';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
-import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import { PieChart } from 'react-native-gifted-charts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -26,7 +26,7 @@ import { PushNotificationSettings } from '@/components/ui/push-notification-sett
 import { alternatingCurrentIcon, inverterIcon, solarArrayIcon, websiteChartIcon, websiteEnergyIcon, websitePlantIcon, websiteWeatherIcon } from '@/constants/monitoring-icons';
 import { Colors, DashboardSurface, DashboardTones, Gradients, MonitoringAccent, ProjectDashboardSurface, Radius, Spacing, type DashboardTone } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
-import { useScreenRefresh } from '@/hooks/use-screen-refresh';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { energyWithCurrentReading, projectEnergy, projectEquipmentHealth, projectGridReadings, roundReading, telemetryNumber } from '@/services/dashboard-values';
 import { type Session } from '@/services/auth';
@@ -90,7 +90,7 @@ function Frame({ header, children, hideScrollIndicator = false, project = false,
 }) {
   const theme = useTheme();
   const light = theme === Colors.light;
-  const refreshControl = useScreenRefresh(onRefresh);
+  const refreshControl = usePullToRefresh(onRefresh);
   return (
     <SafeAreaView edges={project ? ['top', 'bottom', 'left', 'right'] : ['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
       {light && <View pointerEvents="none" style={styles.sky} />}
@@ -403,7 +403,7 @@ function equipmentCount(available: number | null, installed: number | null) {
 
 function SummaryGrid({ figures, project = false }: {
   project?: boolean;
-  figures: readonly { label: string; value: string; detail?: string; tone?: DashboardTone; live?: boolean; icon?: Icon; positive?: boolean }[];
+  figures: readonly { label: string; value: string; detail?: string; tone?: DashboardTone; live?: boolean; icon?: Icon; positive?: boolean; horizontal?: boolean }[];
 }) {
   const theme = useTheme();
   const projectSurface = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
@@ -418,8 +418,19 @@ function SummaryGrid({ figures, project = false }: {
     <MonitoringCard project={project} style={styles.summaryCard}>
       {rows.map((row, index) => (
         <View key={row[0].label} style={[styles.summaryRow, index > 0 && styles.summaryRowDivider, { borderColor: theme.border }]}>
-          {row.map(({ label, value, detail, tone, live, icon, positive }, column) => {
+          {row.map(({ label, value, detail, tone, live, icon, positive, horizontal }, column) => {
             const palette = tone && DashboardTones[tone][theme === Colors.light ? 'light' : 'dark'];
+            if (horizontal) {
+              return (
+                <View key={label} style={[styles.summaryItem, styles.summaryItemHorizontal]}>
+                  <View style={styles.grow}>
+                    <ThemedText variant="labelStrong">{label}</ThemedText>
+                    {detail && <ThemedText variant="caption">{detail}</ThemedText>}
+                  </View>
+                  <ThemedText variant="tileMetric" style={styles.numeric}>{value}</ThemedText>
+                </View>
+              );
+            }
             return (
               <View key={label} style={[styles.summaryItem, column > 0 && styles.summaryColumnDivider, { borderColor: theme.border }]}>
                 <View style={styles.powerLabel}>
@@ -472,13 +483,11 @@ function EnergyFeature({ today, yesterday, lifetime, detail, partial, project = 
 
 const shareFormat = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
 const donutSize = 136;
-const donutCenter = donutSize / 2;
-const donutRadius = 56;
-const donutCircumference = 2 * Math.PI * donutRadius;
 
 function ProjectEnergyShare({ readings }: { readings: SiteReading[] }) {
   const theme = useTheme();
   const [day, setDay] = useState<'Today' | 'Yesterday'>('Today');
+  const [selectedId, setSelectedId] = useState<string>();
   const key = day === 'Today' ? 'dayGenKwh' : 'yesterdayGenKwh';
   const series = readings.flatMap(({ site, meter }, index) => {
     const value = telemetryNumber(meter?.summary[key]);
@@ -492,54 +501,39 @@ function ProjectEnergyShare({ readings }: { readings: SiteReading[] }) {
     { id: 'other-projects', label: 'Other projects', color: theme.textSecondary,
       value: series.slice(3).reduce((sum, row) => sum + row.value, 0) },
   ] : series;
-  let offset = 0;
-  const segments: { id: string; color: string; start: number; length: number; full: boolean }[] = [];
-  for (const { id, color, value } of visible) {
-    if (value === 0) continue;
-    const length = value / totalKwh * donutCircumference;
-    const full = value === totalKwh;
-    const gap = full ? 0 : Math.min(4, length / 3);
-    const start = offset + gap / 2;
-    offset += length;
-    segments.push({ id, color, start, length: length - gap, full });
-  }
+  const selected = visible.find(({ id }) => id === selectedId);
+  const shownKwh = selected?.value ?? totalKwh;
+  const portions = visible.filter(({ value }) => value > 0);
+  const donut = portions.length ? portions.map(({ id, color, value }) => ({
+    value,
+    color: selected && selected.id !== id ? `${color}65` : color,
+    gradientCenterColor: selected && selected.id !== id ? `${color}45` : `${color}B0`,
+    onPress: () => setSelectedId((current) => current === id ? undefined : id),
+  })) : [{ value: 1, color: theme.border, gradientCenterColor: theme.border }];
 
   return (
     <MonitoringCard style={styles.overviewCard}>
       <ThemedText variant="heading" accessibilityRole="header">Energy by Project</ThemedText>
       <View style={[styles.chartSummary, { backgroundColor: theme.monitoringCanvas }]}>
-        <View style={styles.donut} accessible accessibilityLabel={series.length
-          ? `${day}, ${energyLabel(totalKwh)} generated` : 'Energy unavailable'}>
-          <Svg width={donutSize} height={donutSize}>
-            <Defs>
-              {segments.map(({ id, color }, index) => (
-                <LinearGradient key={id} id={`energy-segment-${index}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                  <Stop offset="0%" stopColor={color} stopOpacity={0.68} />
-                  <Stop offset="100%" stopColor={color} />
-                </LinearGradient>
-              ))}
-            </Defs>
-            <Circle cx={donutCenter} cy={donutCenter} r={39} fill={theme.backgroundElement} stroke={theme.border} strokeWidth={0.75} />
-            <Circle cx={donutCenter} cy={donutCenter} r={donutRadius} stroke={theme.border} strokeWidth={16} fill="none" />
-            {segments.map(({ id, length, start, full }, index) => (
-              <Circle key={id} cx={donutCenter} cy={donutCenter} r={donutRadius} fill="none"
-                stroke={`url(#energy-segment-${index})`} strokeWidth={16}
-                strokeDasharray={full ? undefined : [length, donutCircumference - length]} strokeDashoffset={-start}
-                rotation={-90} originX={donutCenter} originY={donutCenter} />
-            ))}
-          </Svg>
-          <View style={styles.donutValue}>
-            <ThemedText variant="subheading" numberOfLines={1} adjustsFontSizeToFit style={styles.numeric}>
-              {series.length ? fixed2.format(totalKwh / 1000) : '—'}
-            </ThemedText>
-            {series.length > 0 && <ThemedText variant="caption">MWh</ThemedText>}
-          </View>
+        <View style={styles.donut}>
+          <PieChart donut data={donut} radius={donutSize / 2} innerRadius={47}
+            innerCircleColor={theme.backgroundElement} showGradient
+            strokeWidth={portions.length > 1 ? 1.8 : 0} strokeColor={theme.monitoringCanvas}
+            centerLabelComponent={() => (
+              <View accessible accessibilityLabel={series.length
+                ? `${selected?.label ?? day}, ${energyLabel(shownKwh)} generated` : 'Energy unavailable'}>
+                <ThemedText variant="subheading" numberOfLines={1} adjustsFontSizeToFit style={[styles.numeric, styles.donutLabel]}>
+                  {series.length ? fixed2.format(shownKwh / 1000) : '—'}
+                </ThemedText>
+                {series.length > 0 && <ThemedText variant="caption" style={styles.donutLabel}>MWh</ThemedText>}
+              </View>
+            )} />
         </View>
         <View style={styles.chartControls}>
           <ThemedText variant="labelStrong">Generation share</ThemedText>
           <View style={[styles.segments, { backgroundColor: theme.backgroundElement }]}>
             {(['Today', 'Yesterday'] as const).map((option) => (
-              <Pressable key={option} onPress={() => setDay(option)} accessibilityRole="button"
+              <Pressable key={option} onPress={() => { setDay(option); setSelectedId(undefined); }} accessibilityRole="button"
                 accessibilityState={{ selected: day === option }}
                 style={[styles.period, day === option && { backgroundColor: theme.infoSoft }]}>
                 <ThemedText variant="caption" themeColor={day === option ? 'primary' : 'textSecondary'}>{option}</ThemedText>
@@ -555,12 +549,13 @@ function ProjectEnergyShare({ readings }: { readings: SiteReading[] }) {
           const share = totalKwh > 0 ? value / totalKwh : 0;
           const percent = totalKwh === 0 ? '—' : share > 0 && share < 0.001 ? '<0.1%' : shareFormat.format(share);
           return (
-            <View key={id} style={[styles.legendRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }]}>
+            <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: selected?.id === id }}
+              onPress={() => setSelectedId((current) => current === id ? undefined : id)} style={[styles.legendRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }]}>
               <View style={[styles.legendDot, { backgroundColor: color }]} />
               <ThemedText variant="labelStrong" style={styles.grow}>{label}</ThemedText>
               <ThemedText variant="labelStrong" style={styles.numeric}>{energyLabel(value)}</ThemedText>
               <ThemedText variant="caption" style={[styles.legendShare, styles.numeric, { backgroundColor: `${color}18` }]}>{percent}</ThemedText>
-            </View>
+            </Pressable>
           );
         })}
       </View> : <ThemedText variant="caption">No energy readings for this period.</ThemedText>}
@@ -648,13 +643,13 @@ export function PortfolioScreen({ resource, meters, onRefresh, onOpen, directory
   unreadNotificationCount?: number;
   showWelcome?: boolean;
 }) {
-  const { data, error, refresh } = resource;
+  const { data, error } = resource;
   const readings: SiteReading[] = (data?.sites ?? []).map((site) => {
     const reading = meters.data?.get(site.id);
     return { site, meter: reading?.meter ?? null, failed: Boolean(meters.error || reading?.failed), pending: meters.loading };
   });
   const failedReadings = readings.filter(({ failed }) => failed);
-  const hasCachedReadings = failedReadings.some(({ meter }) => meter !== null);
+  const portfolioError = error || data?.detailsIncomplete || failedReadings.length > 0;
   const count = readings.length;
   const power = total(readings, ({ meter }) => meterValue(meter, 'solarPowerKw'));
   const today = total(readings, ({ meter }) => meterValue(meter, 'dayGenKwh'));
@@ -668,17 +663,12 @@ export function PortfolioScreen({ resource, meters, onRefresh, onOpen, directory
     <Frame hideScrollIndicator searchable={directory} onRefresh={onRefresh} header={<MonitoringHeader title={directory ? 'Projects' : 'Dashboard'}
       subtitle={directory ? 'Monitor your solar sites' : 'Your solar portfolio at a glance'}
       onNotifications={onNotifications} unreadNotificationCount={unreadNotificationCount} showWelcome={!directory && showWelcome} />}>
-      {resource.loading && <State label="Loading your projects…" loading />}
-      {error && <State label={data ? 'Could not refresh projects' : 'Could not load projects'}
-        detail={error} retry={refresh} retrying={resource.fetching} />}
-      {data && !error && count === 0 && <State label="No projects assigned" detail="Ask your administrator to give you access to a solar project." />}
-      {data?.detailsIncomplete && !error && <State label="Some project details couldn’t refresh"
-        retry={refresh} retrying={resource.fetching} />}
+      {portfolioError ? <State label={data ? 'Some project data couldn’t refresh' : 'Couldn’t load projects'}
+        retry={onRefresh} retrying={resource.fetching || meters.fetching} />
+        : resource.loading ? <State label="Loading your projects…" loading />
+          : count === 0 ? <State label="No projects assigned" detail="Ask your administrator for project access." /> : null}
       {count > 0 && <>
-        {meters.loading && !directory && <State label="Loading project readings…" loading />}
-        {failedReadings.length > 0 && <State label={failedReadings.length === count ? 'Could not refresh project readings' : 'Some project readings couldn’t refresh'}
-          detail={hasCachedReadings ? 'Showing the last available readings.' : meters.error ?? 'Try again to update the readings.'}
-          retry={meters.refresh} retrying={meters.fetching} />}
+        {meters.loading && !directory && !portfolioError && <State label="Loading project readings…" loading />}
         {!directory && <>
           <SummaryGrid figures={[
             { label: 'Total Capacity', value: fixedAmount(capacity.value, 'MW', 1), tone: 'sky',
@@ -689,7 +679,7 @@ export function PortfolioScreen({ resource, meters, onRefresh, onOpen, directory
               detail: coverage(today.count, count, `At ₹${fixed2.format(GENERATION_TARIFF)} / kWh`) },
             { label: 'Est. Revenue Till Date', value: revenue(lifetime.value), tone: 'sage',
               detail: coverage(lifetime.count, count, `At ₹${fixed2.format(GENERATION_TARIFF)} / kWh`) },
-            { label: 'Total Projects', value: number.format(count), detail: 'Registered sites' },
+            { label: 'Total Projects', value: number.format(count), detail: 'Registered sites', horizontal: true },
           ]} />
           <EnergyFeature today={energyLabel(today.value)} yesterday={energyLabel(yesterday.value)}
             lifetime={energyLabel(lifetime.value, true)} detail={coverage(today.count, count)}
@@ -786,24 +776,27 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
     subtitle={site.shortName && site.shortName !== site.name ? site.name : undefined} />;
   const hasProjectData = Boolean(meterState.data || summary || powerTrend.data || fleet || recent || monthHistory || peak.data);
 
+  const sources = [meterState, plant, peak, energy, monthEnergy, inverters, powerTrend];
+  const failed = sources.filter(({ error }) => Boolean(error));
+  const loadingProject = !hasProjectData && sources.some(({ loading }) => loading);
+  const retryState = failed.length > 0 && (
+    <State label={hasProjectData ? 'Some project readings couldn’t refresh' : 'Couldn’t load project readings'}
+      retry={refreshDetails} retrying={failed.some(({ fetching }) => fetching)} />
+  );
+
   if (!hasProjectData) {
     return (
       <Frame project onRefresh={refreshDetails} header={header}>
-        {meterState.loading || plant.loading
-          ? <State label="Loading project readings…" loading />
-          : <State label="Could not load project readings" detail={plant.error ?? meterState.error}
-            retry={refreshDetails} retrying={meterState.fetching || plant.fetching} />}
+        {retryState || (loadingProject ? <State label="Loading project readings…" loading />
+          : <State label="No project readings available" />)}
       </Frame>
     );
   }
 
   return (
     <Frame project onRefresh={refreshDetails} header={header}>
+      {retryState}
       <EnergyFeature project today={energyLabel(today)} yesterday={energyLabel(yesterday)} lifetime={energyLabel(lifetime, true)} />
-      {meterState.error && <State label={meter ? 'Could not refresh meter' : 'Could not load meter'}
-        detail={meter ? 'Showing the last available meter reading.' : meterState.error}
-        retry={meterState.refresh} retrying={meterState.fetching} />}
-      {meterState.loading && <State label="Loading meter readings…" loading />}
       <SummaryGrid project figures={[
         { label: 'Active Power', value: fixedAmount(activeMw, 'MW', 2), icon: Bolt2Stroke, tone: 'sage',
           detail: meterState.error ? meter ? 'Last available reading' : 'Reading unavailable' : meterLabel(meter), live: !meterState.error && liveMeter(meter) },
@@ -825,10 +818,10 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
             </Pressable>
           ))}
         </View>
-        {powerTrend.data && <ProjectPowerChart key={powerTrend.data.from} trend={powerTrend.data} />}
-        {powerTrend.error && <State label={powerTrend.data ? 'Could not refresh power trend' : 'Could not load power trend'}
-          detail={powerTrend.error} retry={powerTrend.refresh} retrying={powerTrend.fetching} />}
-        {powerTrend.loading && <State label="Loading power trend…" loading />}
+        {powerTrend.data && <ProjectPowerChart key={powerTrend.data.from} trend={powerTrend.data} capacityKw={(summary?.plant.capacityAcMw || site.capacityMw || 0) * 1000} />}
+        {!powerTrend.data && <ThemedText variant="caption">
+          {powerTrend.loading ? 'Loading readings…' : 'Readings unavailable'}
+        </ThemedText>}
       </ProjectSection>
 
       <ProjectSection title="Energy Values" subtitle={tariff == null ? 'Estimated generation revenue' : `Tariff · ₹${fixed2.format(tariff)} / kWh`}
@@ -837,8 +830,6 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
           <ProjectMetric label="Estimated today" value={revenue(today, tariff, false)} detail={energyLabel(today)} />
           <ProjectMetric label="Estimated yesterday" value={revenue(yesterday, tariff, false)} detail={energyLabel(yesterday)} />
         </View>
-        {monthEnergy.error && <State label="Could not refresh monthly generation" detail={monthEnergy.error}
-          retry={monthEnergy.refresh} retrying={monthEnergy.fetching} />}
         {monthEnergy.loading && month == null && <ThemedText variant="caption">Loading monthly generation…</ThemedText>}
         {month != null && <ReadingRow label="This month" icon={CalendarDaysStroke} detail={energyLabel(month)} value={revenue(month, tariff)} />}
         {lifetime != null && tariff != null && <ReadingRow label="Estimated revenue to date" icon={websiteEnergyIcon} value={revenue(lifetime, tariff, false)} />}
@@ -856,9 +847,7 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
           ? fleetFresh && !inverters.error ? `${equipment.running ?? '—'} of ${equipment.inverterTotal ?? '—'} running`
             : ['Last available readings', timeLabel(inverterTime)].filter(Boolean).join(' · ')
           : undefined}>
-        {inverters.error && <State label={fleet ? 'Could not refresh inverters' : 'Could not load inverters'}
-          detail={inverters.error} retry={inverters.refresh} retrying={inverters.fetching} />}
-        {inverters.loading && <State label="Loading inverters…" loading />}
+        {inverters.loading && <ThemedText variant="caption">Loading inverters…</ThemedText>}
         {fleet?.units.length === 0 && !inverters.error && <ThemedText variant="caption">No inverter telemetry available.</ThemedText>}
         {fleet && fleet.units.length > 0 && <>
           <View style={styles.projectMetrics}>
@@ -892,20 +881,14 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
           <ProjectMetric label="Daily Average" icon={websiteChartIcon} tone="aqua" value={fixedAmount(recent.weeklyAverageMwh, 'MWh/day', 1)} />
         </View>}
         {peak.data && <ReadingRow label="Peak generation day" icon={Sun1Stroke} iconTone="indigo" detail={peakLabel} value={energyLabel(peakKwh)} />}
-        {energy.error && <State label="Could not refresh generation history" detail={energy.error}
-          retry={energy.refresh} retrying={energy.fetching} />}
-        {energy.loading && <State label="Loading generation history…" loading />}
-        {peak.error && <State label="Could not refresh peak generation" detail={peak.error}
-          retry={peak.refresh} retrying={peak.fetching} />}
+        {energy.loading && <ThemedText variant="caption">Loading generation history…</ThemedText>}
         {peak.loading && <ThemedText variant="caption">Loading peak generation…</ThemedText>}
       </ProjectSection>
 
       <ProjectSection title="Plant Status" icon={websitePlantIcon} tone="sage"
         subtitle={!meterState.error && !plant.error && liveMeter(meter) && typeof operation?.isRunning === 'boolean'
           ? operation.isRunning ? 'Generating power' : 'No active generation' : undefined}>
-        {plant.error && <State label="Could not refresh plant telemetry" detail={plant.error}
-          retry={plant.refresh} retrying={plant.fetching} />}
-        {plant.loading && <State label="Loading plant telemetry…" loading />}
+        {plant.loading && <ThemedText variant="caption">Loading plant readings…</ThemedText>}
         <View>
           {timestamp && <ReadingRow label="Latest meter reading" icon={Gauge1Stroke} iconTone="sky" value={timestamp} />}
           {operation?.startTime && <ReadingRow label="Generation started" icon={Sun1Stroke} iconTone="sage" value={timeLabel(operation.startTime) ?? '—'} />}
@@ -915,9 +898,56 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
 
       <ProjectSection title="Weather Monitoring" artwork={weatherArtwork['Relative Humidity']} tone="sky" subtitle={weatherAvailable ? weatherStatus : undefined}>
         {weatherAvailable && weather.length > 0 ? <WeatherReadings readings={weather} stacked={stackMetrics} />
-          : <ThemedText variant="label" themeColor="textSecondary">{plant.loading ? 'Loading weather…' : plant.error ? 'Weather readings couldn’t refresh.' : 'No live weather readings.'}</ThemedText>}
+          : <ThemedText variant="label" themeColor="textSecondary">{plant.loading ? 'Loading weather…' : plant.error ? 'Readings unavailable.' : 'No live weather readings.'}</ThemedText>}
       </ProjectSection>
     </Frame>
+  );
+}
+
+const accountContactUrl = 'https://www.vensar.com/contact.html#';
+
+function publicDocumentUrl(value: string | undefined) {
+  try {
+    const url = new URL(value?.trim() ?? '');
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const solarPrivacyUrl = publicDocumentUrl(process.env.EXPO_PUBLIC_SOLAR_PRIVACY_POLICY_URL);
+const solarTermsUrl = publicDocumentUrl(process.env.EXPO_PUBLIC_SOLAR_TERMS_URL);
+const accountDocuments = [
+  {
+    title: 'Privacy Policy',
+    detail: solarPrivacyUrl ? 'Solar Energy’s privacy policy' : 'Vensar’s published company privacy policy',
+    url: solarPrivacyUrl ?? 'https://www.vensar.com/privacypolicy.html',
+    icon: Shield2CheckStroke,
+  },
+  {
+    title: 'Terms & Conditions',
+    detail: solarTermsUrl ? 'Terms for using Solar Energy' : 'Vensar’s website terms',
+    url: solarTermsUrl ?? 'https://www.vensar.com/terms.html',
+    icon: ClipboardStroke,
+  },
+] as const;
+
+function AccountAction({ title, detail, icon, onPress, link = false, danger = false }: {
+  title: string; detail: string; icon: Icon; onPress: () => void; link?: boolean; danger?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole={link ? 'link' : 'button'} onPress={onPress}
+      style={({ pressed }) => [styles.accountAction, { backgroundColor: pressed ? theme.backgroundSelected : 'transparent' }]}>
+      {danger ? <View style={[styles.iconTile, { backgroundColor: theme.dangerSoft }]} accessible={false}>
+        <Lineicons icon={icon} size={21} strokeWidth={1.8} color={theme.danger} />
+      </View> : <IconTile icon={icon} />}
+      <View style={styles.grow}>
+        <ThemedText variant="labelStrong" themeColor={danger ? 'danger' : 'text'}>{title}</ThemedText>
+        <ThemedText variant="caption">{detail}</ThemedText>
+      </View>
+      <Lineicons icon={ChevronRightStroke} size={16} strokeWidth={1.8} color={theme.textSecondary} />
+    </Pressable>
   );
 }
 
@@ -926,7 +956,9 @@ export function AccountScreen({ client, user, onSignOut, pushStatus, onEnablePus
   pushStatus: PushRegistrationStatus; onEnablePush: () => void; onRefreshPush: () => Promise<void>;
 }) {
   const theme = useTheme();
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [confirmation, setConfirmation] = useState<'sign-out' | 'deletion'>();
+  const [actionError, setActionError] = useState<string>();
+  const native = Platform.OS === 'ios' || Platform.OS === 'android';
   const focused = useIsFocused();
   const profile = useMonitoringData(client.profile, focused);
   const name = profile.data?.username?.trim() || user.username?.trim();
@@ -934,6 +966,15 @@ export function AccountScreen({ client, user, onSignOut, pushStatus, onEnablePus
   const initials = name?.split(/\s+/u).slice(0, 2)
     .map((part) => Array.from(part)[0]?.toLocaleUpperCase()).join('');
   const tone = DashboardTones.sky[theme === Colors.light ? 'light' : 'dark'];
+
+  async function openDestination(open: () => Promise<unknown>, failure: string) {
+    setActionError(undefined);
+    try {
+      await open();
+    } catch {
+      setActionError(failure);
+    }
+  }
 
   return (
     <Frame hideScrollIndicator onRefresh={() => Promise.all([profile.refresh(), onRefreshPush()])}
@@ -963,20 +1004,54 @@ export function AccountScreen({ client, user, onSignOut, pushStatus, onEnablePus
         </View>
       </MonitoringCard>
       {profile.loading && <State label="Checking your profile…" loading />}
-      {profile.error && <State label="Could not refresh your profile"
-        detail={`Showing the last available account details. ${profile.error}`} retry={profile.refresh} retrying={profile.fetching} />}
-      <PushNotificationSettings status={pushStatus} onEnable={onEnablePush} />
-      <SolarButton title="Sign out" icon={ExitStroke} variant="dangerSoft" onPress={() => setConfirmSignOut(true)} />
-      <ConfirmationModal visible={confirmSignOut} title="Sign out?"
-        message="You’ll need to sign in again to monitor your sites." confirmLabel="Sign out" tone="danger"
-        onCancel={() => setConfirmSignOut(false)}
-        onConfirm={() => { setConfirmSignOut(false); onSignOut(); }} />
+      {profile.error && <State label="Couldn’t refresh your profile" retry={profile.refresh} retrying={profile.fetching} />}
+      {native && <>
+        <ThemedText variant="subheading" accessibilityRole="header">App permissions</ThemedText>
+        <MonitoringCard style={styles.accountActions}>
+          <AccountAction title="Camera access" detail="Used for selfie verification at sign-in" icon={Camera1Stroke}
+            onPress={() => { void openDestination(() => Linking.openSettings(), 'Couldn’t open device settings.'); }} />
+        </MonitoringCard>
+        <PushNotificationSettings status={pushStatus} onEnable={onEnablePush} />
+      </>}
+      <ThemedText variant="subheading" accessibilityRole="header">Privacy & account</ThemedText>
+      <MonitoringCard style={styles.accountActions}>
+        {accountDocuments.map(({ title, detail, icon, url }) => (
+          <View key={title}>
+            <AccountAction title={title} detail={detail} icon={icon} link
+              onPress={() => { void openDestination(() => Linking.openURL(url), `Couldn’t open ${title}. Try again.`); }} />
+            <View style={[styles.accountDivider, { backgroundColor: theme.border }]} />
+          </View>
+        ))}
+        <AccountAction title="Request account deletion" detail="Contact Vensar about deleting your account" icon={Trash3Stroke}
+          danger onPress={() => setConfirmation('deletion')} />
+      </MonitoringCard>
+      {actionError && <State label={actionError} onDismiss={() => setActionError(undefined)} />}
+      <SolarButton title="Sign out" icon={ExitStroke} variant="dangerSoft" onPress={() => setConfirmation('sign-out')} />
+      <ConfirmationModal visible={!!confirmation}
+        title={confirmation === 'deletion' ? 'Request account deletion?' : 'Sign out?'}
+        message={confirmation === 'deletion'
+          ? 'Open the Vensar contact page to request deletion of your Solar Energy account and associated personal data.'
+          : 'You’ll need to sign in again to monitor your sites.'}
+        confirmLabel={confirmation === 'deletion' ? 'Open contact page' : 'Sign out'} tone="danger"
+        onCancel={() => setConfirmation(undefined)}
+        onConfirm={() => {
+          setConfirmation(undefined);
+          if (confirmation === 'deletion') {
+            void openDestination(() => Linking.openURL(accountContactUrl), 'Couldn’t open the Vensar contact page. Try again.');
+          } else if (confirmation === 'sign-out') {
+            onSignOut();
+          }
+        }} />
     </Frame>
   );
 }
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
+  accountActions: { padding: Spacing.one },
+  accountAction: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: Spacing.compact,
+    padding: Spacing.two, borderRadius: Radius.large, borderCurve: 'continuous' },
+  accountDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: Spacing.two },
   accountProfile: { gap: Spacing.three, padding: Spacing.three },
   accountBackdrop: { ...StyleSheet.absoluteFill, borderRadius: DashboardSurface.radius, borderCurve: 'continuous', overflow: 'hidden' },
   accountOrbit: { position: 'absolute', width: 174, height: 174, top: -102, right: -40,
@@ -1000,6 +1075,7 @@ const styles = StyleSheet.create({
   summaryRow: { flexDirection: 'row', alignItems: 'stretch', paddingVertical: Spacing.two },
   summaryRowDivider: { borderTopWidth: StyleSheet.hairlineWidth },
   summaryItem: { flex: 1, minWidth: 0, gap: Spacing.half },
+  summaryItemHorizontal: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   summaryLabel: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   summaryIcon: { width: 24, height: 24, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
   summaryColumnDivider: { borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: Spacing.compact },
@@ -1009,7 +1085,7 @@ const styles = StyleSheet.create({
   chartSummary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.two, borderRadius: Radius.large },
   chartControls: { flex: 1, minWidth: 142, gap: Spacing.two, paddingHorizontal: Spacing.half },
   donut: { width: donutSize, height: donutSize, justifyContent: 'center', alignItems: 'center' },
-  donutValue: { position: 'absolute', width: 72, alignItems: 'center' },
+  donutLabel: { textAlign: 'center' },
   legendRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.one },
   legendDot: { width: 9, height: 9, borderRadius: Radius.pill },
   legendShare: { minWidth: 48, paddingVertical: Spacing.one, paddingHorizontal: Spacing.one, borderRadius: Radius.pill, textAlign: 'center' },

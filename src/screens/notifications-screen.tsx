@@ -15,7 +15,7 @@ import { SolarButton } from '@/components/ui/solar-button';
 import { inverterIcon } from '@/constants/monitoring-icons';
 import { AlarmSeverityColors, Colors, DashboardSurface, DashboardTones, Gradients, NotificationUnread, Radius, Spacing } from '@/constants/theme';
 import type { InboxNotification } from '@/hooks/use-notification-inbox';
-import { useScreenRefresh } from '@/hooks/use-screen-refresh';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
 import { AlarmDetails } from '@/screens/alarms-screen';
@@ -78,12 +78,13 @@ function NotificationRow({ item, onPress }: { item: InboxNotification; onPress: 
   );
 }
 
-export function NotificationsScreen({ client, items, unreadCount, onRefresh, loading, syncError, onMarkRead, onMarkAllRead, openedAlarm, onDismissOpenedAlarm, onBack }: {
+export function NotificationsScreen({ client, items, unreadCount, onRefresh, loading, fetching, syncError, onMarkRead, onMarkAllRead, openedAlarm, onDismissOpenedAlarm, onBack }: {
   client: MonitoringClient;
   items: InboxNotification[];
   unreadCount: number;
   onRefresh: () => Promise<void>;
   loading: boolean;
+  fetching: boolean;
   syncError?: string;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
@@ -97,7 +98,7 @@ export function NotificationsScreen({ client, items, unreadCount, onRefresh, loa
   const sky = DashboardTones.sky[scheme];
   const [selectedInboxItem, setSelected] = useState<InboxNotification>();
   const selected = openedAlarm ?? selectedInboxItem;
-  const refreshControl = useScreenRefresh(onRefresh);
+  const refreshControl = usePullToRefresh(onRefresh);
   const hasUnread = unreadCount > 0;
   useFocusEffect(useCallback(() => { void onRefresh(); }, [onRefresh]));
 
@@ -138,13 +139,13 @@ export function NotificationsScreen({ client, items, unreadCount, onRefresh, loa
               <SolarButton title="Mark all as read" icon={CheckStroke} variant="secondary" size="compact"
                 onPress={onMarkAllRead} style={styles.readAction} />
             </View>}
-            {syncError && <DataStatus label="Couldn’t refresh notifications" retry={refreshControl.onRefresh}
-              retrying={refreshControl.refreshing} />}
+            {syncError && items.length > 0 && <DataStatus label="Couldn’t refresh notifications" retry={onRefresh}
+              retrying={fetching} />}
           </View>
         ) : undefined}
         ListEmptyComponent={syncError ? (
-          <DataStatus label="Couldn’t load notifications" detail={syncError} retry={refreshControl.onRefresh}
-            retrying={refreshControl.refreshing} />
+          <DataStatus label="Couldn’t load notifications" retry={onRefresh}
+            retrying={fetching} />
         ) : (
           <View style={styles.empty}>
             <View style={[styles.emptyIcon, { backgroundColor: sky.tint, borderColor: sky.border }]}>
@@ -169,7 +170,7 @@ function NotificationAlarm({ client, alarm, timestamp, onClose }: {
 }) {
   const focused = useIsFocused();
   const load = useCallback((signal: AbortSignal) => client.alarm(alarm, timestamp, signal), [client, alarm, timestamp]);
-  const { data, error, refresh, updateData } = useMonitoringData(load, focused);
+  const { data, error, fetching, refresh, updateData } = useMonitoringData(load, focused);
   const [busy, setBusy] = useState<AlarmAction>();
   const [actionError, setActionError] = useState<string>();
   const actionRequest = useRef<AbortController | null>(null);
@@ -197,31 +198,16 @@ function NotificationAlarm({ client, alarm, timestamp, onClose }: {
   return data ? (
     <AlarmDetails event={data} onClose={onClose} onAction={respond} blocked={Boolean(busy)} busy={busy} error={actionError} />
   ) : (
-    <AlarmLookupStatus message={error || 'Loading alarm details…'} loading={!error}
+    <AlarmLookupStatus message={error ? 'Couldn’t load alarm details' : 'Loading alarm details…'} loading={!error} retrying={fetching}
       onRetry={error ? () => { void refresh(); } : undefined} onClose={onClose} />
   );
 }
 
-function AlarmLookupStatus({ message, loading, onRetry, onClose }: {
-  message: string; loading?: boolean; onRetry?: () => void; onClose: () => void;
+function AlarmLookupStatus({ message, loading, retrying, onRetry, onClose }: {
+  message: string; loading?: boolean; retrying?: boolean; onRetry?: () => void; onClose: () => void;
 }) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.lookup, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-      <View style={styles.meta}>
-        {loading && <ActivityIndicator color={theme.primary} />}
-        <ThemedText variant="label" accessibilityLiveRegion="polite" style={styles.message}>{message}</ThemedText>
-      </View>
-      <View style={styles.meta}>
-        {onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.lookupAction}>
-          <ThemedText themeColor="primary" variant="labelStrong">Try again</ThemedText>
-        </Pressable>}
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.lookupAction}>
-          <ThemedText themeColor="textSecondary" variant="labelStrong">Dismiss</ThemedText>
-        </Pressable>
-      </View>
-    </View>
-  );
+  return <DataStatus label={message} loading={loading} retry={onRetry} retrying={retrying}
+    onDismiss={onClose} style={styles.lookup} />;
 }
 
 const styles = StyleSheet.create({
@@ -254,8 +240,5 @@ const styles = StyleSheet.create({
   message: { flex: 1, minWidth: 0, gap: Spacing.one },
   alarmLabel: { borderRadius: Radius.pill, overflow: 'hidden',
     paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
-  lookup: { marginHorizontal: Spacing.comfortable, marginTop: Spacing.two, paddingHorizontal: Spacing.compact,
-    paddingTop: Spacing.two, borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.large },
-  lookupAction: { minHeight: 44, justifyContent: 'center', paddingRight: Spacing.two },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  lookup: { marginHorizontal: Spacing.comfortable, marginTop: Spacing.two },
 });

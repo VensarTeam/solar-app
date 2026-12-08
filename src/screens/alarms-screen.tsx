@@ -21,7 +21,7 @@ import { SolarField } from '@/components/ui/solar-field';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { AlarmSeverityColors, Colors, DashboardSurface, Radius, Spacing } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
-import { useScreenRefresh } from '@/hooks/use-screen-refresh';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { alarmSeverities, alarmStatuses, applyAlarmResponse, filterAlarmEvents, recentAlarmRange, type AlarmAction, type AlarmEvent,
   type AlarmRange, type AlarmSeverity, type AlarmStatus } from '@/services/alarms';
@@ -245,7 +245,8 @@ export function AlarmsScreen({ client, projects, projectsError, projectsFetching
   }, [client, from, scope, selectedId, to]);
   const resource = useMonitoringData(load, focused && Boolean(selectedId), ALARM_POLL_MS);
   const { updateData } = resource;
-  const refreshControl = useScreenRefresh(() => Promise.all([retryProjects(), resource.refresh()]));
+  const reload = () => Promise.all([retryProjects(), resource.refresh()]);
+  const refreshControl = usePullToRefresh(reload);
   useEffect(() => () => {
     actionRequest.current?.abort();
     actionRequest.current = null;
@@ -394,16 +395,18 @@ export function AlarmsScreen({ client, projects, projectsError, projectsFetching
                 Showing up to {ALARM_RESULT_LIMIT} events. Narrow the date range to search a smaller set.
               </ThemedText>}
             </>}
-            {projectsError && <DataStatus label={selected ? 'Could not refresh projects' : 'Could not load projects'}
-              detail={projectsError} retry={retryProjects} retrying={projectsFetching} />}
-            {selected && resource.error && <DataStatus label={snapshot ? 'Could not refresh alarms' : 'Could not load alarms'}
-              detail={resource.error} retry={resource.refresh} retrying={resource.fetching} />}
+            {(projectsError || (selected && resource.error)) && (
+              <DataStatus label={selected ? 'Couldn’t refresh alarm data' : 'Couldn’t load projects'}
+                retry={reload}
+                retrying={(Boolean(projectsError) && projectsFetching)
+                  || (Boolean(resource.error) && resource.fetching)} />
+            )}
           </View>
         </>}
         ListEmptyComponent={<View style={styles.content}>
           {!selected && !projects && !projectsError && <DataStatus label="Loading projects…" loading />}
           {!selected && projects && !projectsError && <DataStatus label="No projects assigned" />}
-          {selected && resource.loading && <DataStatus label="Loading alarms…" loading />}
+          {selected && resource.loading && !projectsError && <DataStatus label="Loading alarms…" loading />}
           {snapshot && (!resource.error || events.length > 0) && <DataStatus
             label={events.length > 0 ? 'No matching alarms' : 'No alarms in this date range'}
             detail={events.length > 0 ? 'Try another search or clear a filter.' : 'Select a different date range to check earlier activity.'} />}

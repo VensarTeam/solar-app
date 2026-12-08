@@ -1,7 +1,8 @@
 import { ChevronRightStroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BarChart, type stackDataItem } from 'react-native-gifted-charts';
 
 import { ThemedText } from '@/components/themed-text';
 import { Colors, ProjectDashboardSurface, Radius, Spacing } from '@/constants/theme';
@@ -15,7 +16,6 @@ const measures = [
 ] as const;
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 });
 const axisNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
-const tickFractions = [1, 0.75, 0.5, 0.25, 0];
 
 function chartBounds(values: number[]) {
   const min = Math.min(0, ...values);
@@ -32,6 +32,7 @@ export function InverterFleetChart({ units, onOpen }: { units: InverterUnit[]; o
   const { fontScale } = useWindowDimensions();
   const [key, setKey] = useState<'dayGen' | 'acPower'>('dayGen');
   const [selectedId, setSelectedId] = useState<string>();
+  const [width, setWidth] = useState(0);
   const measure = key === 'dayGen' ? measures[0] : measures[1];
   const read = (unit: InverterUnit) => telemetryNumber(unit[key]);
   const values = units.flatMap((unit) => {
@@ -42,11 +43,37 @@ export function InverterFleetChart({ units, onOpen }: { units: InverterUnit[]; o
   const tickHeight = Math.ceil(16 * Math.max(1, fontScale));
   const plotHeight = Math.max(134, tickHeight * 4 + 8);
   const span = high - low;
-  const baseline = -low / span * plotHeight;
+
   const selected = units.find(({ id }) => id === selectedId) ??
     units.find((unit) => read(unit) === Math.max(...values)) ?? units[0];
   const format = (value: number | null) => value === null ? 'Unavailable' : `${number.format(value)} ${measure.unit}`;
   const color = key === 'dayGen' ? theme.info : theme.success;
+
+  const stackData: stackDataItem[] = units.map((unit) => {
+    const value = read(unit);
+    const active = unit.id === selected?.id;
+    const label = /^INV[- ]?(\d+)$/i.exec(unit.code)?.[1] ?? unit.code;
+    const rail = { color: palette.inset };
+    const start = Math.min(0, value ?? 0) - low;
+    const end = high - Math.max(0, value ?? 0);
+    const measured = Math.abs(value ?? 0);
+    return {
+      onPress: () => setSelectedId(unit.id),
+      labelComponent: () => (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${unit.code}, ${format(value)}`}
+          accessibilityState={{ selected: active }} onPress={() => setSelectedId(unit.id)}
+          style={styles.barLabel}>
+          <ThemedText variant="caption" themeColor={active ? 'primary' : 'textSecondary'} numberOfLines={1}>{label}</ThemedText>
+        </Pressable>
+      ),
+      stacks: [
+        { ...rail, value: start, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 },
+        { value: measured, color: active ? color : `${color}A0`, showGradient: true,
+          gradientColor: active ? theme.accent : `${theme.accent}A0`, borderRadius: 4 },
+        { ...rail, value: end, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+      ].filter((segment) => segment.value > 0),
+    };
+  });
 
   return (
     <View style={styles.chart}>
@@ -69,38 +96,15 @@ export function InverterFleetChart({ units, onOpen }: { units: InverterUnit[]; o
           </Pressable>
           <View style={[styles.panel, { backgroundColor: theme.backgroundElement, borderColor: palette.edge }]}>
             <ThemedText variant="caption" style={styles.unit}>{measure.unit}</ThemedText>
-            <View style={styles.plot}>
-              <View style={[styles.axis, { height: plotHeight + tickHeight }]} accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants">
-                {tickFractions.map((fraction) => (
-                  <ThemedText key={fraction} variant="caption" style={styles.tick}>
-                    {axisNumber.format(low + span * fraction)}
-                  </ThemedText>
-                ))}
-              </View>
-              <ScrollView horizontal style={styles.viewport} showsHorizontalScrollIndicator={false} directionalLockEnabled
-                contentContainerStyle={styles.columns} accessibilityLabel={`${measure.label} by inverter in ${measure.unit}`}>
-                {units.map((unit) => {
-                  const value = read(unit);
-                  const active = selected.id === unit.id;
-                  const height = value === null ? 0 : Math.max(2, Math.abs(value) / span * plotHeight);
-                  const bottom = Math.max(0, Math.min(plotHeight - height, value !== null && value < 0 ? baseline - height : baseline));
-                  const label = /^INV[- ]?(\d+)$/i.exec(unit.code)?.[1] ?? unit.code;
-                  return (
-                    <Pressable key={unit.id} accessibilityRole="button" accessibilityLabel={`${unit.code}, ${format(value)}`}
-                      accessibilityState={{ selected: active }} onPress={() => setSelectedId(unit.id)}
-                      style={[styles.column, active && { backgroundColor: palette.selected }, { paddingTop: tickHeight / 2 }]}>
-                      <View style={[styles.rail, { height: plotHeight, backgroundColor: palette.inset }]}>
-                        {value !== null && <View style={[styles.bar, {
-                          height, bottom, backgroundColor: color, opacity: active ? 1 : 0.65,
-                        }]} />}
-                      </View>
-                      <ThemedText variant="caption" themeColor={active ? 'primary' : 'textSecondary'}
-                        style={styles.code} numberOfLines={1}>{label}</ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+            <View style={styles.viewport} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+              {width > 64 && <BarChart stackData={stackData} height={plotHeight} width={width - 44}
+                yAxisLabelWidth={38} yAxisTextStyle={{ color: theme.textSecondary, fontSize: 11 }}
+                formatYLabel={(label) => axisNumber.format(Number(label) + low)}
+                maxValue={span} stepValue={span / 4} noOfSections={4} showFractionalValues roundToDigits={2}
+                barWidth={8} spacing={36} initialSpacing={18} endSpacing={18}
+                xAxisThickness={0} yAxisThickness={0} rulesColor={palette.separator} rulesType="dashed"
+                xAxisLabelsHeight={tickHeight + 10} showScrollIndicator={false}
+                scrollToEnd={false} />}
             </View>
           </View>
         </>
@@ -122,14 +126,6 @@ const styles = StyleSheet.create({
   panel: { width: '100%', minWidth: 0, overflow: 'hidden', padding: Spacing.two, borderRadius: Radius.large,
     borderWidth: StyleSheet.hairlineWidth, borderCurve: 'continuous' },
   unit: { marginBottom: Spacing.one, paddingHorizontal: Spacing.one },
-  plot: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
-  axis: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'space-between', minWidth: 28 },
-  tick: { fontVariant: ['tabular-nums'] },
-  viewport: { flex: 1, minWidth: 0, overflow: 'hidden' },
-  columns: { flexGrow: 1, flexDirection: 'row', gap: Spacing.one },
-  column: { flexGrow: 1, flexBasis: 44, flexShrink: 0, minWidth: 44, maxWidth: 64, alignItems: 'center',
-    borderRadius: Radius.small, paddingBottom: Spacing.one },
-  rail: { width: 8, overflow: 'hidden', borderRadius: Radius.pill },
-  bar: { position: 'absolute', width: '100%', borderRadius: Radius.pill },
-  code: { marginTop: Spacing.one, maxWidth: '100%', paddingHorizontal: Spacing.half, textAlign: 'center' },
+  viewport: { minWidth: 0, overflow: 'hidden', paddingTop: Spacing.one },
+  barLabel: { minHeight: 30, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
 });

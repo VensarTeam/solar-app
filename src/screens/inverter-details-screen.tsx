@@ -4,9 +4,10 @@ import { useIsFocused } from '@react-navigation/native';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DataStatus } from '@/components/ui/data-status';
 import { ThemedText } from '@/components/themed-text';
 import { inverterReading, InverterStatus } from '@/components/ui/inverter-list-row';
 import { InverterTrendChart } from '@/components/ui/inverter-trend-chart';
@@ -14,7 +15,7 @@ import { MonitoringHeader } from '@/components/ui/monitoring-header';
 import { alternatingCurrentIcon, solarArrayIcon } from '@/constants/monitoring-icons';
 import { Colors, DashboardSurface, DashboardTones, Gradients, ProjectDashboardSurface, Radius, Spacing } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
-import { useScreenRefresh } from '@/hooks/use-screen-refresh';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { telemetryNumber } from '@/services/dashboard-values';
 import { isFresh, POLL_MS, type InverterDetails, type MonitoringClient, type Site } from '@/services/monitoring';
@@ -42,7 +43,8 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
   const loadTrend = useCallback((signal: AbortSignal) => client.inverterTrend(site.id, code, signal), [client, site.id, code]);
   const details = useMonitoringData(loadUnit, focused, POLL_MS);
   const trend = useMonitoringData(loadTrend, focused, 300_000);
-  const refreshControl = useScreenRefresh(() => Promise.all([details.refresh(), trend.refresh()]));
+  const reload = () => Promise.all([details.refresh(), trend.refresh()]);
+  const refreshControl = usePullToRefresh(reload);
   const unit = details.data?.unit;
   const timestamp = details.data?.summary.lastLogTime || details.data?.receivedAt;
   const stamp = timestamp ? Date.parse(timestamp) : NaN;
@@ -57,8 +59,10 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
       <ScrollView showsVerticalScrollIndicator={false} refreshControl={<RefreshControl {...refreshControl} />}>
         <MonitoringHeader title={unit?.id || code} subtitle={site.shortName || site.name} onBack={onBack} />
         <View style={styles.content}>
-          {details.error && <Notice message={unit ? 'Could not refresh inverter readings.' : 'Could not load inverter readings.'} onRetry={details.refresh} />}
-          {!unit && !details.error && <Notice message={details.loading ? 'Loading inverter readings…' : 'No inverter readings available.'} loading={details.loading} />}
+          {(details.error || trend.error) && <DataStatus label={unit ? 'Some inverter readings couldn’t refresh' : 'Couldn’t load inverter readings'}
+            retry={reload} retrying={details.fetching || trend.fetching} />}
+          {!unit && !details.error && !trend.error && <DataStatus
+            label={details.loading ? 'Loading inverter readings…' : 'No inverter readings available'} loading={details.loading} />}
           {unit && <>
             <Panel featured>
               <View style={styles.heroHeading}>
@@ -102,9 +106,8 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
             </Panel>
 
             <Panel title="Today’s production">
-              {trend.error && <Notice message={trend.data ? 'Showing previously loaded samples.' : 'Could not load today’s trend.'} onRetry={trend.refresh} />}
               {trend.data ? <InverterTrendChart trend={trend.data} />
-                : !trend.error && <Notice message="Loading today’s samples…" loading={trend.loading} />}
+                : <ThemedText variant="caption">{trend.loading ? 'Loading today’s samples…' : 'Readings unavailable'}</ThemedText>}
             </Panel>
 
             <Panel title="Electrical readings">
@@ -143,19 +146,6 @@ function MetricRows({ readings }: { readings: Metric[] }) {
       <ThemedText variant="labelStrong" style={[styles.numeric, styles.reading]}>{inverterReading(value, unit)}</ThemedText>
     </View>
   ))}</View>;
-}
-
-function Notice({ message, loading, onRetry }: { message: string; loading?: boolean; onRetry?: () => void }) {
-  const theme = useTheme();
-  return (
-    <View style={styles.notice}>
-      {loading && <ActivityIndicator color={theme.primary} accessibilityLabel={message} />}
-      <ThemedText variant="label" themeColor="textSecondary" style={styles.flex}>{message}</ThemedText>
-      {onRetry && <Pressable accessibilityRole="button" style={styles.retry} onPress={onRetry}>
-        <ThemedText variant="labelStrong" themeColor="primary">Retry</ThemedText>
-      </Pressable>}
-    </View>
-  );
 }
 
 function ElectricalReadings({ unit, paired }: { unit: Inverter; paired: boolean }) {
@@ -309,8 +299,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 39, paddingVertical: Spacing.one },
   divider: { borderTopWidth: StyleSheet.hairlineWidth },
   reading: { maxWidth: '49%', flexShrink: 1, textAlign: 'right' },
-  notice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.one },
   metricGroup: { gap: Spacing.two },
   paired: { flexDirection: 'row' },
   circuit: { gap: Spacing.two, padding: Spacing.compact, borderRadius: Radius.large, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth },
