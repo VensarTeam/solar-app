@@ -1,13 +1,16 @@
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, type LinkingOptions, type NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
+import { BlurTargetView } from 'expo-blur';
 import * as Linking from 'expo-linking';
-import { useCallback, useEffect, useState } from 'react';
+import { createRef, useCallback, useEffect, useState, type ComponentRef } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassTabBackground } from '@/components/ui/glass-tab-background';
 import { monitoringTabIcons } from '@/constants/monitoring-icons';
-import { Colors, Fonts, NotificationUnread, Radius, Typography, WelcomeColors } from '@/constants/theme';
+import { Colors, Fonts, NotificationUnread, Radius, Spacing, Typography, WelcomeColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMobilePushRegistration, type PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
 import { useNotificationInbox } from '@/hooks/use-notification-inbox';
@@ -53,6 +56,15 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
 }) {
   const scheme = useColorScheme();
   const theme = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const dockBottom = Math.max(Spacing.two, insets.bottom - Spacing.one);
+  const dockHeight = 66 + Math.ceil(12 * Math.max(0, fontScale - 1));
+  const dockMargin = Math.max(Spacing.compact, insets.left, insets.right, (width - 560) / 2);
+  const [blurTargets] = useState(() => ({
+    Overview: createRef<ComponentRef<typeof View>>(), Sites: createRef<ComponentRef<typeof View>>(), Alarms: createRef<ComponentRef<typeof View>>(),
+    CCTV: createRef<ComponentRef<typeof View>>(), Account: createRef<ComponentRef<typeof View>>(),
+  }));
   const focused = useIsFocused();
   const [visibleTab, setVisibleTab] = useState<keyof RootTabParamList>('Overview');
   const resource = useMonitoringData(client.sites, focused);
@@ -70,19 +82,36 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
 
   return (
     <Tabs.Navigator screenListeners={({ route }) => ({ focus: () => setVisibleTab(route.name) })}
+      screenLayout={({ children, route }) => (
+        <BlurTargetView ref={blurTargets[route.name]} style={styles.tabScene}>{children}</BlurTargetView>
+      )}
       screenOptions={({ route }) => ({
-      headerShown: false,
-      tabBarActiveTintColor: theme.primary,
-      tabBarInactiveTintColor: theme.textSecondary,
-      tabBarStyle: { backgroundColor: theme.backgroundElement, borderTopColor: theme.border },
-      tabBarLabelStyle: { fontFamily: Fonts.medium, fontSize: Typography.caption.fontSize },
-      tabBarIcon: ({ color, size, focused }) => (
-        <View style={{ width: 52, height: 30, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: focused ? theme.backgroundSelected : 'transparent' }}>
-          <Lineicons icon={monitoringTabIcons[route.name]} size={size} color={color} strokeWidth={focused ? 2.2 : 1.7} />
-        </View>
-      ),
-    })}>
+        headerShown: false,
+        sceneStyle: { backgroundColor: theme.monitoringCanvas },
+        tabBarTransparent: true,
+        tabBarHideOnKeyboard: true,
+        tabBarLabelPosition: 'below-icon',
+        tabBarBackground: () => <GlassTabBackground key={route.name} target={blurTargets[route.name]} bottom={dockBottom} />,
+        tabBarActiveTintColor: theme.primary,
+        tabBarInactiveTintColor: theme.textSecondary,
+        tabBarStyle: {
+          height: dockHeight + dockBottom,
+          marginHorizontal: dockMargin,
+          paddingTop: Spacing.one,
+          paddingBottom: dockBottom + Spacing.one,
+          paddingHorizontal: Spacing.one,
+        },
+        tabBarLabelStyle: { fontFamily: Fonts.medium, fontSize: Typography.caption.fontSize },
+        tabBarIcon: ({ color, focused }) => (
+          <View style={[styles.tabIcon, focused && {
+            backgroundColor: theme.backgroundSelected,
+            borderColor: theme.border,
+            boxShadow: '0 2px 5px rgba(19, 38, 63, 0.14)',
+          }]}>
+            <Lineicons icon={monitoringTabIcons[route.name]} size={22} color={color} strokeWidth={focused ? 2.1 : 1.7} />
+          </View>
+        ),
+      })}>
       <Tabs.Screen name="Overview" options={{ tabBarLabel: 'Dashboard' }}>
         {({ navigation: tabs }) => <PortfolioScreen resource={resource} meters={readings} onRefresh={refreshPortfolio} onOpen={open} showWelcome={showWelcome}
           onViewProjects={() => tabs.navigate('Sites')} onNotifications={() => navigation.navigate('Notifications')}
@@ -241,3 +270,11 @@ export function AppNavigator() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  tabScene: { flex: 1 },
+  tabIcon: {
+    width: 42, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent',
+  },
+});

@@ -3,9 +3,18 @@ import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'https://solar-energy.vensar.in/dev/v1').replace(/\/$/, '');
+const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'https://solar-energy.vensar.in/api/v1').replace(/\/$/, '');
 const SESSION_KEY = 'vensar_solar_session';
 const ONBOARDING_KEY = 'vensar_solar_onboarding_seen';
+
+if (__DEV__) {
+  try {
+    const url = new URL(API_BASE_URL);
+    console.info(`[solar-api] Base URL: ${url.origin}${url.pathname}`);
+  } catch {
+    console.warn('[solar-api] Invalid API base URL');
+  }
+}
 
 export type Session = {
   accessToken: string;

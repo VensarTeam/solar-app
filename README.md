@@ -20,7 +20,7 @@ npx expo start
 Use a native development build to run Firebase Messaging on iOS or Android.
 
 Auth and monitoring requests default to the same development API as the website:
-`https://solar-energy.vensar.in/dev/v1`. Set `EXPO_PUBLIC_API_BASE_URL` to use
+`https://solar-energy.vensar.in/api/v1`. Set `EXPO_PUBLIC_API_BASE_URL` to use
 another environment. On device, enter a registered 10-digit mobile number and
 password, then center your face in the front-camera guide and blink once. Use a physical phone to test face detection and capture. The app keeps the session in SecureStore
 and refreshes it at launch or when an API rejects an expired access token.
@@ -96,11 +96,9 @@ the monitoring screen is in the foreground and supports pull-to-refresh.
 
 ## App Store account and privacy links
 
-Set `EXPO_PUBLIC_SOLAR_PRIVACY_POLICY_URL` and `EXPO_PUBLIC_SOLAR_TERMS_URL`
-to the approved public HTTPS pages for Solar Energy before preparing the
-store build. The Account screen otherwise links to the company privacy
-policy and website terms. Use the Solar Energy privacy policy URL in App
-Store Connect too.
+The Account screen opens the [Solar Energy Privacy Policy](https://solar-energy.vensar.in/privacy-policy.html)
+and [Terms & Conditions](https://solar-energy.vensar.in/terms-and-conditions.html) directly.
+Use the same privacy policy URL in App Store Connect.
 
 Confirm which account details, face photos and templates, and push device
 identifiers are collected or retained before completing App Privacy. Give

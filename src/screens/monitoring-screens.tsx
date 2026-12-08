@@ -4,9 +4,10 @@ import {
 } from '@lineiconshq/free-icons';
 import { Image, type ImageSource } from 'expo-image';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useContext, useState, type ComponentProps, type ReactNode } from 'react';
 import { Keyboard, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions, type ViewProps } from 'react-native';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { PieChart } from 'react-native-gifted-charts';
@@ -20,10 +21,11 @@ import { InverterListRow } from '@/components/ui/inverter-list-row';
 import { MonitoringHeader } from '@/components/ui/monitoring-header';
 import { SolarButton } from '@/components/ui/solar-button';
 import { SolarField } from '@/components/ui/solar-field';
+import { WeatherStationCard } from '@/components/ui/weather-station-card';
 import { ProjectPowerChart } from '@/components/ui/project-power-chart';
 import type { PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
 import { PushNotificationSettings } from '@/components/ui/push-notification-settings';
-import { alternatingCurrentIcon, inverterIcon, solarArrayIcon, websiteChartIcon, websiteEnergyIcon, websitePlantIcon, websiteWeatherIcon } from '@/constants/monitoring-icons';
+import { alternatingCurrentIcon, inverterIcon, solarArrayIcon, websiteChartIcon, websiteEnergyIcon, websitePlantIcon } from '@/constants/monitoring-icons';
 import { Colors, DashboardSurface, DashboardTones, Gradients, MonitoringAccent, ProjectDashboardSurface, Radius, Spacing, type DashboardTone } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
@@ -32,7 +34,7 @@ import { energyWithCurrentReading, projectEnergy, projectEquipmentHealth, projec
 import { type Session } from '@/services/auth';
 import {
   GENERATION_TARIFF, hasMeter, isFresh, liveMeter, meterTimestamp, POLL_MS,
-  type Meter, type MonitoringClient, type PlantSummary, type Site, type SiteReading, type TrendDay,
+  type Meter, type MonitoringClient, type Site, type SiteReading, type TrendDay,
 } from '@/services/monitoring';
 
 type Icon = ComponentProps<typeof Lineicons>['icon'];
@@ -90,6 +92,7 @@ function Frame({ header, children, hideScrollIndicator = false, project = false,
 }) {
   const theme = useTheme();
   const light = theme === Colors.light;
+  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
   const refreshControl = usePullToRefresh(onRefresh);
   return (
     <SafeAreaView edges={project ? ['top', 'bottom', 'left', 'right'] : ['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
@@ -98,7 +101,7 @@ function Frame({ header, children, hideScrollIndicator = false, project = false,
       <ScrollView showsVerticalScrollIndicator={!project && !hideScrollIndicator} refreshControl={<RefreshControl {...refreshControl} />}
         keyboardShouldPersistTaps={searchable ? 'handled' : undefined} keyboardDismissMode={searchable ? 'on-drag' : undefined}>
         {header}
-        <View style={styles.content}>{children}</View>
+        <View style={[styles.content, { paddingBottom: tabBarHeight > 0 ? tabBarHeight + Spacing.three : Spacing.six }]}>{children}</View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -167,18 +170,6 @@ function Figure({ label, value, live }: {
 
 const gridArtwork = require('@/assets/images/project-monitoring/grid-voltage-icon.png');
 const inverterArtwork = require('@/assets/images/project-monitoring/inverter-performance-icon.png');
-const irradianceArtwork = require('@/assets/images/project-monitoring/solar-irradiance.png');
-const weatherArtwork: Record<string, ImageSource> = {
-  'Horizontal Irradiance': irradianceArtwork,
-  'Tilted Irradiance': irradianceArtwork,
-  'Module Temp.': require('@/assets/images/project-monitoring/module-temperature.png'),
-  'Ambient Temp.': require('@/assets/images/project-monitoring/ambient-temperature.png'),
-  'Wind Speed': require('@/assets/images/project-monitoring/wind-speed.png'),
-  'Wind Direction': require('@/assets/images/project-monitoring/wind-direction.png'),
-  Rainfall: require('@/assets/images/project-monitoring/rainfall.png'),
-  'Relative Humidity': require('@/assets/images/project-monitoring/humidity.png'),
-};
-
 function ProjectSection({ title, subtitle, icon, artwork, tone, children }: {
   title: string; subtitle?: string; icon?: Icon; artwork?: ImageSource; tone?: DashboardTone; children: ReactNode;
 }) {
@@ -223,82 +214,6 @@ function ProjectMetric({ label, value, detail, icon, tone }: {
       </View>
       <ThemedText variant={tone ? 'tileMetric' : 'bodyStrong'} style={styles.numeric}>{value}</ThemedText>
       {detail && <ThemedText variant="caption" style={{ color: ink }}>{detail}</ThemedText>}
-    </View>
-  );
-}
-
-const weatherLabels: Record<string, string> = {
-  'Ambient Temp.': 'Ambient temperature',
-  'Module Temp.': 'Module temperature',
-  'Tilted Irradiance': 'Tilted irradiance',
-  'Horizontal Irradiance': 'Horizontal irradiance',
-  'Wind Speed': 'Wind speed',
-  'Wind Direction': 'Wind direction',
-  'Relative Humidity': 'Relative humidity',
-};
-
-function WeatherIcon({ label }: { label: string }) {
-  const theme = useTheme();
-  const tone = DashboardTones.sky[theme === Colors.light ? 'light' : 'dark'];
-  const artwork = weatherArtwork[label];
-  return (
-    <View style={[styles.weatherRowIcon, { backgroundColor: tone.icon }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {artwork ? <Image source={artwork} style={styles.weatherIconImage} contentFit="contain" accessible={false} />
-        : <Lineicons icon={websiteWeatherIcon} size={16} color={tone.ink} strokeWidth={1.6} />}
-    </View>
-  );
-}
-
-function WeatherReadings({ readings, stacked }: { readings: PlantSummary['weather']; stacked: boolean }) {
-  const theme = useTheme();
-  const tone = DashboardTones.sky[theme === Colors.light ? 'light' : 'dark'];
-  const available = readings.filter(({ value }) => value.trim() && value.trim() !== '—');
-  const featured = [
-    available.find(({ label }) => label === 'Tilted Irradiance')
-      ?? available.find(({ label }) => label === 'Horizontal Irradiance'),
-    available.find(({ label }) => label === 'Ambient Temp.')
-      ?? available.find(({ label }) => label === 'Module Temp.'),
-  ].filter((item) => item !== undefined);
-  const details = readings.filter((item) => !featured.includes(item));
-
-  if (!available.length) return <ThemedText variant="label" themeColor="textSecondary">No weather readings available.</ThemedText>;
-
-  return (
-    <View style={styles.weatherContent}>
-      {!!featured.length && (
-        <View style={[styles.weatherHighlights, stacked && styles.stackedMetrics, { backgroundColor: tone.tint, borderColor: tone.border }]}>
-          {featured.map(({ label, value, unit }, index) => (
-            <View key={label} style={[styles.weatherHighlight, stacked && styles.weatherHighlightStacked,
-              index > 0 && (stacked ? styles.weatherRowDivider : styles.weatherHighlightDivider), { borderColor: tone.border }]}>
-              <View style={styles.weatherTileHeading}>
-                <WeatherIcon label={label} />
-                <ThemedText variant="label" style={[styles.grow, { color: tone.ink }]}>{weatherLabels[label] ?? label}</ThemedText>
-              </View>
-              <View style={styles.weatherValueGroup}>
-                <ThemedText variant="tileMetric" style={styles.numeric}>{value}</ThemedText>
-                {!!unit && <ThemedText variant="caption" style={[styles.weatherUnit, { color: tone.ink }]}>{unit}</ThemedText>}
-              </View>
-            </View>
-          ))}
-        </View>
-      )}
-      {!!details.length && (
-        <View>
-          {details.map(({ label, value, unit }, index) => {
-            const hasValue = value.trim() !== '' && value.trim() !== '—';
-            return (
-              <View key={label} style={[styles.weatherRow, index > 0 && styles.weatherRowDivider, { borderColor: tone.border }]}>
-                <WeatherIcon label={label} />
-                <ThemedText variant="label" themeColor="textSecondary" style={styles.grow}>{weatherLabels[label] ?? label}</ThemedText>
-                <ThemedText variant="labelStrong" style={[styles.numeric, styles.weatherReading]}>
-                  {hasValue ? value : '—'}
-                  {hasValue && !!unit && <ThemedText variant="caption">{` ${unit}`}</ThemedText>}
-                </ThemedText>
-              </View>
-            );
-          })}
-        </View>
-      )}
     </View>
   );
 }
@@ -758,10 +673,11 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
   const powerKw = telemetryNumber(meter?.summary.solarPowerKw);
   const activeMw = summary?.kpis.activePowerMw ?? (powerKw === null ? null : powerKw / 1000);
   const operation = summary?.plant?.operation;
-  const weather = summary?.weather ?? [];
   const weatherSource = summary?.sources.weather;
   const weatherAvailable = weatherSource === 'live' || weatherSource === 'partial';
-  const weatherStatus = plant.error ? 'Last available weather readings' : weatherSource === 'live' ? 'Live weather station' : 'Partial weather readings';
+  const weatherStatus = weatherAvailable
+    ? plant.error ? 'stale' : weatherSource === 'live' ? 'live' : 'partial'
+    : plant.loading ? 'loading' : 'unavailable';
   const inverterPeak = fleet?.units.reduce<number | null>((peak, unit) => {
     const generation = telemetryNumber(unit.dayGen);
     return generation === null ? peak : Math.max(peak ?? generation, generation);
@@ -896,38 +812,25 @@ export function SiteScreen({ site, client, onBack, onOpenInverter }: {
         </View>
       </ProjectSection>
 
-      <ProjectSection title="Weather Monitoring" artwork={weatherArtwork['Relative Humidity']} tone="sky" subtitle={weatherAvailable ? weatherStatus : undefined}>
-        {weatherAvailable && weather.length > 0 ? <WeatherReadings readings={weather} stacked={stackMetrics} />
-          : <ThemedText variant="label" themeColor="textSecondary">{plant.loading ? 'Loading weather…' : plant.error ? 'Readings unavailable.' : 'No live weather readings.'}</ThemedText>}
-      </ProjectSection>
+      <WeatherStationCard readings={weatherAvailable ? summary?.weather : undefined} status={weatherStatus}
+        stacked={stackMetrics} focused={focused} />
     </Frame>
   );
 }
 
 const accountContactUrl = 'https://www.vensar.com/contact.html#';
 
-function publicDocumentUrl(value: string | undefined) {
-  try {
-    const url = new URL(value?.trim() ?? '');
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-const solarPrivacyUrl = publicDocumentUrl(process.env.EXPO_PUBLIC_SOLAR_PRIVACY_POLICY_URL);
-const solarTermsUrl = publicDocumentUrl(process.env.EXPO_PUBLIC_SOLAR_TERMS_URL);
 const accountDocuments = [
   {
     title: 'Privacy Policy',
-    detail: solarPrivacyUrl ? 'Solar Energy’s privacy policy' : 'Vensar’s published company privacy policy',
-    url: solarPrivacyUrl ?? 'https://www.vensar.com/privacypolicy.html',
+    detail: 'Solar Energy’s privacy policy',
+    url: 'https://solar-energy.vensar.in/privacy-policy.html',
     icon: Shield2CheckStroke,
   },
   {
     title: 'Terms & Conditions',
-    detail: solarTermsUrl ? 'Terms for using Solar Energy' : 'Vensar’s website terms',
-    url: solarTermsUrl ?? 'https://www.vensar.com/terms.html',
+    detail: 'Terms for using Solar Energy',
+    url: 'https://solar-energy.vensar.in/terms-and-conditions.html',
     icon: ClipboardStroke,
   },
 ] as const;
@@ -1093,7 +996,7 @@ const styles = StyleSheet.create({
   projectList: { paddingVertical: 0 },
   projectListRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two },
   projectListValues: { maxWidth: '45%', alignItems: 'flex-end' },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', padding: Spacing.comfortable, paddingBottom: Spacing.six, gap: Spacing.comfortable },
+  content: { width: '100%', maxWidth: 600, alignSelf: 'center', padding: Spacing.comfortable, gap: Spacing.comfortable },
   grow: { flex: 1, minWidth: 0 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.compact },
   description: { marginTop: Spacing.one },
@@ -1106,26 +1009,9 @@ const styles = StyleSheet.create({
   projectSectionBody: { gap: Spacing.two, paddingTop: Spacing.compact },
   readingIcon: { width: 28, height: 28, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
   projectMetrics: { flexDirection: 'row', gap: Spacing.two },
-  stackedMetrics: { flexDirection: 'column' },
   projectMetric: { flex: 1, minWidth: 0, gap: Spacing.half, padding: Spacing.two,
     borderRadius: Radius.medium, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth },
   projectMetricLabel: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  weatherContent: { gap: Spacing.two },
-  weatherHighlights: {
-    flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.large, borderCurve: 'continuous',
-  },
-  weatherHighlight: { flex: 1, minWidth: 0, padding: Spacing.compact, gap: Spacing.half },
-  weatherHighlightStacked: { flex: 0 },
-  weatherHighlightDivider: { borderLeftWidth: StyleSheet.hairlineWidth },
-  weatherTileHeading: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  weatherValueGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Spacing.one },
-  weatherUnit: { flexShrink: 1 },
-  weatherRow: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.one },
-  weatherRowDivider: { borderTopWidth: StyleSheet.hairlineWidth },
-  weatherRowIcon: { width: 28, height: 28, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
-  weatherIconImage: { width: 18, height: 18 },
-  weatherReading: { maxWidth: '45%', flexShrink: 1, textAlign: 'right' },
   compactIcon: { width: 32, height: 32 },
   inverterList: { borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.large, borderCurve: 'continuous', overflow: 'hidden' },
   disclosure: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.compact, borderRadius: Radius.medium },

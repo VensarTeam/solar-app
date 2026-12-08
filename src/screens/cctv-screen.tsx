@@ -1,6 +1,7 @@
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
+import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -12,29 +13,32 @@ import { useTheme } from '@/hooks/use-theme';
 
 export function CCTVScreen() {
   const theme = useTheme();
+  const tabBarHeight = useBottomTabBarHeight();
   const light = theme === Colors.light;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.monitoringCanvas }]}>
       <StatusBar style={light ? 'dark' : 'light'} />
-      <MonitoringHeader title="CCTV" />
-      <View style={styles.content}>
-        <SolarCard style={[styles.card, {
-          backgroundImage: light ? Gradients.monitoringFeature : Gradients.monitoringFeatureDark,
-          borderColor: light ? DashboardSurface.edge : theme.border,
-        }]}>
-          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-            style={[styles.icon, { backgroundColor: theme.backgroundSelected, borderColor: theme.border }]}>
-            <Lineicons icon={monitoringTabIcons.CCTV} size={30} color={theme.primary} strokeWidth={1.7} />
-          </View>
-          <View style={styles.message}>
-            <ThemedText variant="heading" accessibilityRole="header" style={styles.center}>CCTV is in development</ThemedText>
-            <ThemedText variant="body" themeColor="textSecondary" style={styles.center}>
-              We’re working on live camera monitoring for your plants.
-            </ThemedText>
-          </View>
-        </SolarCard>
-      </View>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarHeight }}>
+        <MonitoringHeader title="CCTV" />
+        <View style={styles.content}>
+          <SolarCard style={[styles.card, {
+            backgroundImage: light ? Gradients.monitoringFeature : Gradients.monitoringFeatureDark,
+            borderColor: light ? DashboardSurface.edge : theme.border,
+          }]}>
+            <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+              style={[styles.icon, { backgroundColor: theme.backgroundSelected, borderColor: theme.border }]}>
+              <Lineicons icon={monitoringTabIcons.CCTV} size={30} color={theme.primary} strokeWidth={1.7} />
+            </View>
+            <View style={styles.message}>
+              <ThemedText variant="heading" accessibilityRole="header" style={styles.center}>CCTV is in development</ThemedText>
+              <ThemedText variant="body" themeColor="textSecondary" style={styles.center}>
+                We’re working on live camera monitoring for your plants.
+              </ThemedText>
+            </View>
+          </SolarCard>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

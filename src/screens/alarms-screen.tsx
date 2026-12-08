@@ -6,9 +6,10 @@ import {
   ChevronRightStroke, Plug1Stroke, Search1Stroke, SlidersHorizontalSquare2Stroke, XmarkStroke,
 } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { FlatList, Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -221,6 +222,7 @@ export function AlarmDetails({ event, onClose, onAction, busy, blocked, error }:
 export function AlarmsScreen({ client, projects, projectsError, projectsFetching, retryProjects }: {
   client: MonitoringClient; projects?: Site[]; projectsError?: string; projectsFetching: boolean; retryProjects: () => Promise<void>;
 }) {
+  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
   const theme = useTheme();
   const focused = useIsFocused();
   const [projectId, setProjectId] = useState('');
@@ -303,7 +305,7 @@ export function AlarmsScreen({ client, projects, projectsError, projectsFetching
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         renderItem={({ item }) => <AlarmCard event={item}
           onOpen={() => { Keyboard.dismiss(); setOpenEvent(item); }} />}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={{ paddingBottom: tabBarHeight > 0 ? tabBarHeight + Spacing.three : Spacing.five }}
         ListHeaderComponent={<>
           <MonitoringHeader title="Alarms" subtitle="Inverter alarm activity" />
           <View style={[styles.content, styles.listHeader]}>
@@ -423,7 +425,6 @@ export function AlarmsScreen({ client, projects, projectsError, projectsFetching
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
-  list: { paddingBottom: Spacing.five },
   content: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable },
   group: { gap: Spacing.compact, paddingVertical: Spacing.three },
   listHeader: { gap: Spacing.two, paddingTop: Spacing.compact, paddingBottom: Spacing.two },
