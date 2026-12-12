@@ -7,6 +7,7 @@ import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
 import { ApiError, ApiTransportError } from '@/services/auth';
 import type { MonitoringClient } from '@/services/monitoring';
+import { ensureAlarmChannels } from '@/services/push-notifications';
 
 export type PushRegistrationStatus = 'idle' | 'syncing' | 'blocked' | 'denied' | 'enabled' | 'sign-in-required' | 'server-unavailable' | 'connection-error' | 'device-error' | 'error';
 
@@ -35,6 +36,7 @@ export function useMobilePushRegistration(client: MonitoringClient | undefined) 
     pending.current = controller;
     if (prompt) setStatus('syncing');
     try {
+      await ensureAlarmChannels();
       const messaging = getMessaging();
       const permission = await pushPermission(messaging, prompt);
       if (controller.signal.aborted) return;
@@ -49,6 +51,7 @@ export function useMobilePushRegistration(client: MonitoringClient | undefined) 
       await setAutoInitEnabled(messaging, true);
       const token = await getToken(messaging);
       if (controller.signal.aborted) return;
+      if (__DEV__ && platform === 'android') console.info(`[push-registration] Android FCM token: ${token}`);
       await currentClient.registerPushDevice(token, platform, controller.signal);
       if (!controller.signal.aborted) setStatus('enabled');
     } catch (error) {

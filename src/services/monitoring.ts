@@ -74,13 +74,26 @@ export type PlantSummary = {
     capacityAcMw?: number;
     inverters?: { running: number; total: number };
     strings?: { healthy?: number; total: number };
-    operation: { startTime: string | null; stopTime: string | null; isRunning?: boolean };
+    operation: {
+      startTime: string | null;
+      stopTime: string | null;
+      isRunning?: boolean;
+      interruptions?: { startedAt: string; endedAt: string | null; durationMs: number }[];
+      interruptionCount?: number;
+      interruptionTotalMs?: number;
+    };
   };
 };
 export type EnergyHistory = {
   from: string;
+  to: string;
   points: { date: string; value: number; isToday: boolean }[];
   stats: { todayMwh: number; yesterdayMwh: number };
+};
+export type EnergyFilter = '7 Days' | '15 Days' | 'Month' | 'Custom';
+export type GenerationForecast = {
+  today: string;
+  days: { date: string; sunrise: string; sunset: string }[];
 };
 export type PowerTrend = { from: string; points: { label: string; power: number | null; irradiance?: number | null; ghi?: number | null; gti?: number | null }[] };
 export type PeakGeneration = { peakDate?: string | null; peakDayGenKwh: number; source: string };
@@ -96,6 +109,8 @@ export type InverterUnit = {
   workStateLabel: string | null;
   acPower: number | null;
   dayGen: number | null;
+  efficiency?: number | null;
+  performancePercent?: number | null;
 };
 
 export type InverterFleet = {
@@ -288,8 +303,12 @@ export function createMonitoringClient(initial: Session) {
     respondToAlarm: (projectId: string, eventId: string, action: AlarmAction, signal: AbortSignal) =>
       get<AlarmEvent>(`/telemetry/alarms/${encodeURIComponent(projectId)}/${encodeURIComponent(eventId)}/${action}`, signal, 'POST'),
     summary: (id: string, signal: AbortSignal) => get<PlantSummary>(`/dashboard/${encodeURIComponent(id)}/summary`, signal),
-    energy: (id: string, signal: AbortSignal, filter: '7' | 'Month' = '7') =>
-      get<EnergyHistory>(`/dashboard/${encodeURIComponent(id)}/energy?filter=${filter}`, signal),
+    energy: (id: string, signal: AbortSignal, filter: EnergyFilter = '7 Days', range?: { from: string; to: string }) => {
+      const query = new URLSearchParams({ filter, ...(filter === 'Custom' && range ? range : {}) });
+      return get<EnergyHistory>(`/dashboard/${encodeURIComponent(id)}/energy?${query.toString()}`, signal);
+    },
+    forecast: (id: string, signal: AbortSignal) =>
+      get<GenerationForecast>(`/forecast/${encodeURIComponent(id)}/generation`, signal),
     trend: (id: string, day: TrendDay, signal: AbortSignal) =>
       get<PowerTrend>(`/dashboard/${encodeURIComponent(id)}/trend?range=${day}`, signal),
     peak: (id: string, signal: AbortSignal) =>

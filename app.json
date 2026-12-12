@@ -15,7 +15,8 @@
       },
       "infoPlist": {
         "NSCameraUsageDescription": "Allow Vensar Solar to take a selfie for face verification when you sign in."
-      }
+      },
+      "buildNumber": "1"
     },
     "android": {
       "package": "com.solar.vensar",
@@ -29,7 +30,8 @@
         "foregroundImage": "./assets/images/solar-energy-icon-foreground.png",
         "monochromeImage": "./assets/images/solar-energy-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1
     },
     "web": {
       "output": "single",
@@ -40,14 +42,30 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#F7FBFF",
-          "image": "./assets/images/vensar-solar-splash.png",
           "imageWidth": 270,
           "android": {
             "imageWidth": 158
+          },
+          "ios": {
+            "image": "./assets/images/vensar-solar-splash.png"
           }
         }
       ],
-      ["expo-secure-store", { "faceIDPermission": false }],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "solar-alarms-normal-v1",
+          "sounds": [
+            "./assets/sounds/critical_alert.wav"
+          ]
+        }
+      ],
       "@react-native-firebase/app",
       "@react-native-firebase/messaging",
       [
@@ -57,7 +75,10 @@
             "useFrameworks": "dynamic"
           }
         }
-      ]
+      ],
+      "./plugins/with-alarm-notification-channel",
+      "./plugins/with-store-release-signing",
+      "expo-status-bar"
     ],
     "experiments": {
       "reactCompiler": true

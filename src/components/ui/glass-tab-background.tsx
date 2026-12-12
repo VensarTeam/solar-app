@@ -8,18 +8,18 @@ import { useTheme } from '@/hooks/use-theme';
 const glass = {
   light: {
     tint: 'systemThinMaterialLight',
-    surface: '#F4F8FBB8',
-    edge: '#FFFFFFE6',
+    surface: '#F4F8FB70',
+    edge: '#FFFFFFA8',
     bevel: '#B5CBD760',
-    sheen: 'linear-gradient(165deg, #FFFFFFA6 0%, #FFFFFF18 58%, #C6D8E23A 100%)',
-    shadow: '0 7px 22px rgba(19, 38, 63, 0.16), 0 1px 3px rgba(19, 38, 63, 0.08)',
+    sheen: 'linear-gradient(165deg, #FFFFFF59 0%, #FFFFFF0C 58%, #C6D8E21F 100%)',
+    shadow: '0 8px 22px rgba(19, 38, 63, 0.13), 0 1px 3px rgba(19, 38, 63, 0.07)',
   },
   dark: {
     tint: 'systemThinMaterialDark',
-    surface: '#142D3ECA',
+    surface: '#142D3E95',
     edge: '#B1D7EF45',
     bevel: '#081522A6',
-    sheen: 'linear-gradient(165deg, #A8D4F03D 0%, #87B2DB06 52%, #091D2B47 100%)',
+    sheen: 'linear-gradient(165deg, #A8D4F028 0%, #87B2DB04 52%, #091D2B30 100%)',
     shadow: '0 7px 22px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.18)',
   },
 } as const;
@@ -31,7 +31,7 @@ export function GlassTabBackground({ target, bottom }: { target: RefObject<Compo
   return (
     <View style={[styles.shell, { bottom, boxShadow: material.shadow }]} pointerEvents="none">
       <BlurView blurTarget={target} blurMethod="dimezisBlurViewSdk31Plus" blurReductionFactor={3}
-        intensity={68} tint={material.tint} style={styles.blur}>
+        intensity={42} tint={material.tint} style={styles.blur}>
         <View style={[styles.surface, {
           backgroundColor: material.surface,
           backgroundImage: material.sheen,

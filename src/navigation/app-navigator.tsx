@@ -1,16 +1,18 @@
-import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Keyboard, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
+import { createMaterialTopTabNavigator, type MaterialTopTabBarProps } from '@react-navigation/material-top-tabs';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { DarkTheme, DefaultTheme, NavigationContainer, useIsFocused, type LinkingOptions, type NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BlurTargetView } from 'expo-blur';
 import * as Linking from 'expo-linking';
-import { createRef, useCallback, useEffect, useState, type ComponentRef } from 'react';
+import { createRef, useCallback, useEffect, useState, type ComponentRef, type RefObject } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassTabBackground } from '@/components/ui/glass-tab-background';
+import { ThemedText } from '@/components/themed-text';
 import { monitoringTabIcons } from '@/constants/monitoring-icons';
-import { Colors, Fonts, NotificationUnread, Radius, Spacing, Typography, WelcomeColors } from '@/constants/theme';
+import { Colors, Fonts, NotificationUnread, Radius, Spacing, WelcomeColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMobilePushRegistration, type PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
 import { useNotificationInbox } from '@/hooks/use-notification-inbox';
@@ -33,7 +35,7 @@ type MonitoringStackParamList = { Portfolio: NavigatorScreenParams<RootTabParamL
 type RootStackParamList = { Splash: undefined; Onboarding: undefined; Login: undefined; FaceVerification: undefined; Main: NavigatorScreenParams<MonitoringStackParamList> | undefined };
 type Phase = Exclude<keyof RootStackParamList, 'FaceVerification'>;
 
-const Tabs = createBottomTabNavigator<RootTabParamList>();
+const Tabs = createMaterialTopTabNavigator<RootTabParamList>();
 const MonitoringStack = createNativeStackNavigator<MonitoringStackParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const linking: LinkingOptions<RootStackParamList> = {
@@ -41,9 +43,68 @@ const linking: LinkingOptions<RootStackParamList> = {
   config: { screens: { Main: { screens: { Portfolio: { screens: { Overview: '', Sites: 'sites', Alarms: 'alarms', CCTV: 'cctv', Account: 'account' } } } } } },
 };
 
-function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unreadNotificationCount, unreadAlarmCount, pushStatus, onEnablePush, onRefreshPush, openedAlarmId }: {
+function PortfolioTabBar({ state, descriptors, navigation, dockBottom, dockHeight, dockMargin, blurTargets, unreadAlarmCount, hidden }: MaterialTopTabBarProps & {
+  dockBottom: number;
+  dockHeight: number;
+  dockMargin: number;
+  blurTargets: Record<keyof RootTabParamList, RefObject<ComponentRef<typeof View> | null>>;
+  unreadAlarmCount: number;
+  hidden: boolean;
+}) {
+  const scheme = useColorScheme();
+  const theme = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  if (hidden) return null;
+
+  const activeRoute = state.routes[state.index].name as keyof RootTabParamList;
+  return (
+    <View pointerEvents="box-none" style={[styles.tabBarFrame,
+      { height: dockHeight + dockBottom, marginHorizontal: dockMargin }]}>
+      <GlassTabBackground target={blurTargets[activeRoute]} bottom={dockBottom} />
+      <View style={[styles.tabBarItems, { height: dockHeight }]}>
+        {state.routes.map((route, index) => {
+          const name = route.name as keyof RootTabParamList;
+          const options = descriptors[route.key].options;
+          const focused = state.index === index;
+          const color = focused ? theme.primary : theme.textSecondary;
+          const label = typeof options.tabBarLabel === 'string' ? options.tabBarLabel : route.name;
+          const badge = name === 'Alarms' && unreadAlarmCount > 0
+            ? unreadAlarmCount > 99 ? '99+' : String(unreadAlarmCount) : null;
+          return (
+            <Pressable key={route.key} accessibilityRole="tab" accessibilityState={{ selected: focused }}
+              accessibilityLabel={options.tabBarAccessibilityLabel ?? label}
+              onPress={() => {
+                const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true,
+                  data: { behavior: { scrollToTop: focused, popToTop: focused } } });
+                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+              }}
+              onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
+              style={({ pressed }) => [styles.tabBarItem, pressed && { opacity: 0.65 }]}>
+              <View style={styles.tabIconWrap}>
+                <View style={[styles.tabIcon, focused && {
+                  backgroundColor: theme.backgroundSelected,
+                  borderColor: theme.border,
+                  boxShadow: '0 2px 5px rgba(19, 38, 63, 0.14)',
+                }]}>
+                  <Lineicons icon={monitoringTabIcons[name]} size={22} color={color} strokeWidth={focused ? 2.1 : 1.7} />
+                </View>
+                {badge && <View style={styles.tabBadge}>
+                  <ThemedText variant="caption" style={styles.tabBadgeText}>{badge}</ThemedText>
+                </View>}
+              </View>
+              <ThemedText variant="caption" numberOfLines={1} adjustsFontSizeToFit
+                style={{ color, fontFamily: Fonts.medium }}>{label}</ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function PortfolioTabs({ navigation, client, resource, user, onSignOut, showWelcome, unreadNotificationCount, unreadAlarmCount, pushStatus, onEnablePush, onRefreshPush, openedAlarmId }: {
   navigation: NativeStackScreenProps<MonitoringStackParamList, 'Portfolio'>['navigation'];
   client: MonitoringClient;
+  resource: ReturnType<typeof useMonitoringData<Awaited<ReturnType<MonitoringClient['sites']>>>>;
   user: Session['user'];
   onSignOut: () => void;
   showWelcome: boolean;
@@ -58,16 +119,23 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
   const theme = Colors[scheme === 'dark' ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
-  const dockBottom = Math.max(Spacing.two, insets.bottom - Spacing.one);
+  const dockBottom = Platform.OS === 'android'
+    ? insets.bottom + Spacing.two
+    : Math.max(Spacing.two, insets.bottom - Spacing.one);
   const dockHeight = 66 + Math.ceil(12 * Math.max(0, fontScale - 1));
   const dockMargin = Math.max(Spacing.compact, insets.left, insets.right, (width - 560) / 2);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
   const [blurTargets] = useState(() => ({
     Overview: createRef<ComponentRef<typeof View>>(), Sites: createRef<ComponentRef<typeof View>>(), Alarms: createRef<ComponentRef<typeof View>>(),
     CCTV: createRef<ComponentRef<typeof View>>(), Account: createRef<ComponentRef<typeof View>>(),
   }));
   const focused = useIsFocused();
   const [visibleTab, setVisibleTab] = useState<keyof RootTabParamList>('Overview');
-  const resource = useMonitoringData(client.sites, focused);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const siteIds = resource.data?.sites.map(({ id }) => id).join(',') ?? '';
   const loadMeters = useCallback((signal: AbortSignal) => client.siteMeters(siteIds.split(','), signal), [client, siteIds]);
   const metersVisible = visibleTab === 'Overview' || visibleTab === 'Sites';
@@ -81,37 +149,21 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
   }, [navigation, openedAlarmId]);
 
   return (
-    <Tabs.Navigator screenListeners={({ route }) => ({ focus: () => setVisibleTab(route.name) })}
+    <BottomTabBarHeightContext.Provider value={keyboardVisible ? 0 : dockHeight + dockBottom}>
+      <Tabs.Navigator tabBarPosition="bottom" initialLayout={{ width }} keyboardDismissMode="on-drag"
+      tabBar={(props) => <PortfolioTabBar {...props} dockBottom={dockBottom} dockHeight={dockHeight} dockMargin={dockMargin}
+        blurTargets={blurTargets} unreadAlarmCount={unreadAlarmCount} hidden={keyboardVisible} />}
+      screenListeners={({ route }) => ({ focus: () => setVisibleTab(route.name) })}
       screenLayout={({ children, route }) => (
         <BlurTargetView ref={blurTargets[route.name]} style={styles.tabScene}>{children}</BlurTargetView>
       )}
-      screenOptions={({ route }) => ({
-        headerShown: false,
+      screenOptions={{
         sceneStyle: { backgroundColor: theme.monitoringCanvas },
-        tabBarTransparent: true,
-        tabBarHideOnKeyboard: true,
-        tabBarLabelPosition: 'below-icon',
-        tabBarBackground: () => <GlassTabBackground key={route.name} target={blurTargets[route.name]} bottom={dockBottom} />,
-        tabBarActiveTintColor: theme.primary,
-        tabBarInactiveTintColor: theme.textSecondary,
-        tabBarStyle: {
-          height: dockHeight + dockBottom,
-          marginHorizontal: dockMargin,
-          paddingTop: Spacing.one,
-          paddingBottom: dockBottom + Spacing.one,
-          paddingHorizontal: Spacing.one,
-        },
-        tabBarLabelStyle: { fontFamily: Fonts.medium, fontSize: Typography.caption.fontSize },
-        tabBarIcon: ({ color, focused }) => (
-          <View style={[styles.tabIcon, focused && {
-            backgroundColor: theme.backgroundSelected,
-            borderColor: theme.border,
-            boxShadow: '0 2px 5px rgba(19, 38, 63, 0.14)',
-          }]}>
-            <Lineicons icon={monitoringTabIcons[route.name]} size={22} color={color} strokeWidth={focused ? 2.1 : 1.7} />
-          </View>
-        ),
-      })}>
+        swipeEnabled: !keyboardVisible,
+        animationEnabled: true,
+        lazy: true,
+        lazyPreloadDistance: 1,
+      }}>
       <Tabs.Screen name="Overview" options={{ tabBarLabel: 'Dashboard' }}>
         {({ navigation: tabs }) => <PortfolioScreen resource={resource} meters={readings} onRefresh={refreshPortfolio} onOpen={open} showWelcome={showWelcome}
           onViewProjects={() => tabs.navigate('Sites')} onNotifications={() => navigation.navigate('Notifications')}
@@ -119,8 +171,6 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
       </Tabs.Screen>
       <Tabs.Screen name="Sites" options={{ tabBarLabel: 'Projects' }}>{() => <PortfolioScreen resource={resource} meters={readings} onRefresh={refreshPortfolio} onOpen={open} directory />}</Tabs.Screen>
       <Tabs.Screen name="Alarms" options={{
-        tabBarBadge: unreadAlarmCount > 0 ? (unreadAlarmCount > 99 ? '99+' : unreadAlarmCount) : undefined,
-        tabBarBadgeStyle: { backgroundColor: NotificationUnread.fill, color: NotificationUnread.ink, fontFamily: Fonts.bold },
         tabBarAccessibilityLabel: unreadAlarmCount > 0 ? `Alarms, ${unreadAlarmCount} unread` : 'Alarms',
       }}>
         {() => <AlarmsScreen client={client} projects={resource.data?.sites}
@@ -129,7 +179,8 @@ function PortfolioTabs({ navigation, client, user, onSignOut, showWelcome, unrea
       <Tabs.Screen name="CCTV" component={CCTVScreen} />
       <Tabs.Screen name="Account">{() => <AccountScreen client={client} user={user} onSignOut={onSignOut} pushStatus={pushStatus}
         onEnablePush={onEnablePush} onRefreshPush={onRefreshPush} />}</Tabs.Screen>
-    </Tabs.Navigator>
+      </Tabs.Navigator>
+    </BottomTabBarHeightContext.Provider>
   );
 }
 
@@ -137,6 +188,8 @@ function MonitoringNavigator({ session, client, onLogout, showWelcome, push }: {
   session: Session; client: MonitoringClient; onLogout: () => void; showWelcome: boolean;
   push: ReturnType<typeof useMobilePushRegistration>;
 }) {
+  const focused = useIsFocused();
+  const sites = useMonitoringData(client.sites, focused);
   const { items, openedAlarmNotification, clearOpenedAlarm, unreadCount, markRead, markAllRead, refresh, loading, fetching, syncError } = useNotificationInbox(session.user.id, client);
   const unreadAlarmCount = items.filter(({ unread, alarm, alarmName, severity }) => unread && (alarm || alarmName || severity)).length;
   const signOut = () => {
@@ -149,7 +202,7 @@ function MonitoringNavigator({ session, client, onLogout, showWelcome, push }: {
   return (
     <MonitoringStack.Navigator screenOptions={{ headerShown: false }}>
       <MonitoringStack.Screen name="Portfolio">
-        {({ navigation }) => <PortfolioTabs navigation={navigation} client={client} user={session.user} onSignOut={signOut} showWelcome={showWelcome}
+        {({ navigation }) => <PortfolioTabs navigation={navigation} client={client} resource={sites} user={session.user} onSignOut={signOut} showWelcome={showWelcome}
           unreadNotificationCount={unreadCount} unreadAlarmCount={unreadAlarmCount} pushStatus={push.status} onEnablePush={push.enable} onRefreshPush={push.refresh} openedAlarmId={openedAlarmNotification?.id} />}
       </MonitoringStack.Screen>
       <MonitoringStack.Screen name="Notifications">
@@ -158,10 +211,11 @@ function MonitoringNavigator({ session, client, onLogout, showWelcome, push }: {
           onDismissOpenedAlarm={clearOpenedAlarm} onBack={navigation.goBack} />}
       </MonitoringStack.Screen>
       <MonitoringStack.Screen name="Site">
-        {({ route, navigation }) => <SiteScreen key={route.params.site.id} site={route.params.site} client={client}
-          onBack={navigation.goBack} onOpenInverter={(code) => navigation.navigate('Inverter', { site: route.params.site, code })} />}
+        {({ route, navigation }) => <SiteScreen site={route.params.site} projects={sites.data?.sites ?? [route.params.site]} client={client}
+          onBack={navigation.goBack} onSelectProject={(site) => navigation.setParams({ site })}
+          onOpenInverter={(code) => navigation.navigate('Inverter', { site: route.params.site, code })} />}
       </MonitoringStack.Screen>
-      <MonitoringStack.Screen name="Inverter">
+      <MonitoringStack.Screen name="Inverter" options={{ presentation: 'card', animation: 'fade' }}>
         {({ route, navigation }) => <InverterDetailsScreen key={`${route.params.site.id}/${route.params.code}`}
           site={route.params.site} code={route.params.code} client={client} onBack={navigation.goBack} />}
       </MonitoringStack.Screen>
@@ -273,8 +327,17 @@ export function AppNavigator() {
 
 const styles = StyleSheet.create({
   tabScene: { flex: 1 },
+  tabBarFrame: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10 },
+  tabBarItems: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.one,
+    paddingTop: Spacing.one, paddingBottom: Spacing.one },
+  tabBarItem: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: Spacing.half },
+  tabIconWrap: { alignItems: 'center', justifyContent: 'center' },
   tabIcon: {
     width: 42, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill,
     borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent',
   },
+  tabBadge: { position: 'absolute', top: -6, right: -10, minWidth: 17, height: 17,
+    paddingHorizontal: Spacing.one, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: NotificationUnread.fill },
+  tabBadgeText: { color: NotificationUnread.ink, fontFamily: Fonts.bold, fontSize: 10, lineHeight: 14 },
 });

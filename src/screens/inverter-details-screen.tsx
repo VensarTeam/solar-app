@@ -12,8 +12,8 @@ import { ThemedText } from '@/components/themed-text';
 import { inverterReading, InverterStatus } from '@/components/ui/inverter-list-row';
 import { InverterTrendChart } from '@/components/ui/inverter-trend-chart';
 import { MonitoringHeader } from '@/components/ui/monitoring-header';
-import { alternatingCurrentIcon, solarArrayIcon } from '@/constants/monitoring-icons';
-import { Colors, DashboardSurface, DashboardTones, Gradients, ProjectDashboardSurface, Radius, Spacing } from '@/constants/theme';
+import { alternatingCurrentIcon, inverterIcon, solarArrayIcon, websiteChartIcon, websiteEnergyIcon } from '@/constants/monitoring-icons';
+import { Colors, DashboardSurface, DashboardTones, Gradients, ProjectDashboardSurface, Radius, Spacing, type DashboardTone } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
@@ -56,9 +56,15 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
     <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.monitoringCanvas }]}>
       {scheme === 'light' && <View pointerEvents="none" style={styles.sky} />}
       <StatusBar style={scheme === 'light' ? 'dark' : 'light'} />
-      <ScrollView showsVerticalScrollIndicator={false} refreshControl={<RefreshControl {...refreshControl} />}>
-        <MonitoringHeader title={unit?.id || code} subtitle={site.shortName || site.name} onBack={onBack} />
+      <MonitoringHeader title={unit?.code || code} subtitle={`${site.shortName || site.name} · Inverter section`} onBack={onBack} />
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl {...refreshControl} />}>
         <View style={styles.content}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back to project dashboard" onPress={onBack}
+            style={styles.projectContext}>
+            <ThemedText variant="caption" themeColor="textSecondary" numberOfLines={1}>{site.shortName || site.name}</ThemedText>
+            <Lineicons icon={ChevronRightStroke} size={13} color={palette.icon} strokeWidth={1.6} />
+            <ThemedText variant="caption" themeColor="primary">Inverter section</ThemedText>
+          </Pressable>
           {(details.error || trend.error) && <DataStatus label={unit ? 'Some inverter readings couldn’t refresh' : 'Couldn’t load inverter readings'}
             retry={reload} retrying={details.fetching || trend.fetching} />}
           {!unit && !details.error && !trend.error && <DataStatus
@@ -98,23 +104,23 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
               <ThemedText variant="caption" style={{ color: palette.icon }}>{sourceLabel}{Number.isFinite(stamp) ? ` · ${time.format(stamp)} IST` : ''}</ThemedText>
             </Panel>
 
-            <Panel title="Energy generation">
+            <Panel title="Energy generation" icon={websiteEnergyIcon} tone="sage">
               <MetricRows readings={[
                 ['Today’s generation', unit.dayGen, 'kWh'], ['Yesterday’s generation', unit.yesterdayGen, 'kWh'],
                 ['Total generation', unit.totalGen, 'kWh'],
               ]} />
             </Panel>
 
-            <Panel title="Today’s production">
+            <Panel title="Today’s production" icon={websiteChartIcon} tone="aqua">
               {trend.data ? <InverterTrendChart trend={trend.data} />
                 : <ThemedText variant="caption">{trend.loading ? 'Loading today’s samples…' : 'Readings unavailable'}</ThemedText>}
             </Panel>
 
-            <Panel title="Electrical readings">
+            <Panel title="Electrical readings" icon={alternatingCurrentIcon}>
               <ElectricalReadings unit={unit} paired={paired} />
             </Panel>
 
-            <Panel title="MPPT inputs">
+            <Panel title="MPPT inputs" icon={solarArrayIcon}>
               <MpptInputs unit={unit} paired={paired} />
             </Panel>
           </>}
@@ -124,14 +130,23 @@ export function InverterDetailsScreen({ site, code, client, onBack }: {
   );
 }
 
-function Panel({ title, featured, children }: { title?: string; featured?: boolean; children: ReactNode }) {
+function Panel({ title, icon = inverterIcon, tone, featured, children }: {
+  title?: string; icon?: LineiconsProps['icon']; tone?: DashboardTone; featured?: boolean; children: ReactNode;
+}) {
   const theme = useTheme();
   const light = theme === Colors.light;
   const palette = ProjectDashboardSurface[light ? 'light' : 'dark'];
+  const accent = tone ? DashboardTones[tone][light ? 'light' : 'dark'] : undefined;
   return (
-    <View style={[styles.panel, { backgroundColor: palette.card, borderColor: palette.edge }, light && styles.shadow,
+    <View style={[styles.panel, { backgroundColor: palette.card, borderColor: accent?.border ?? palette.edge }, light && styles.shadow,
+      accent && { backgroundImage: `linear-gradient(155deg, ${accent.tint} 0%, ${palette.card} 67%)` },
       featured && { backgroundImage: palette.conversionWash }]}>
-      {title && <ThemedText variant="subheading" accessibilityRole="header">{title}</ThemedText>}
+      {title && <View style={[styles.panelHeading, { borderBottomColor: accent?.border ?? palette.separator }]}>
+        <View style={[styles.panelIcon, { backgroundColor: accent?.icon ?? palette.inset }]} accessible={false}>
+          <Lineicons icon={icon} size={19} color={accent?.ink ?? palette.icon} strokeWidth={1.7} />
+        </View>
+        <ThemedText variant="subheading" accessibilityRole="header" style={styles.flex}>{title}</ThemedText>
+      </View>}
       {children}
     </View>
   );
@@ -139,13 +154,28 @@ function Panel({ title, featured, children }: { title?: string; featured?: boole
 
 function MetricRows({ readings }: { readings: Metric[] }) {
   const theme = useTheme();
-  const palette = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
-  return <View>{readings.map(([label, value, unit], index) => (
-    <View key={label} style={[styles.row, index > 0 && styles.divider, { borderColor: palette.separator }]}>
-      <ThemedText variant="label" themeColor="textSecondary" style={styles.flex}>{label}</ThemedText>
-      <ThemedText variant="labelStrong" style={[styles.numeric, styles.reading]}>{inverterReading(value, unit)}</ThemedText>
+  const scheme = theme === Colors.light ? 'light' : 'dark';
+  const palette = ProjectDashboardSurface[scheme];
+  const accent = DashboardTones.sage[scheme];
+  const [today, ...previous] = readings;
+  return <View style={styles.energyMetrics}>
+    {today && <View style={[styles.energyToday, { backgroundColor: accent.tint, borderColor: accent.border }]}>
+      <ThemedText variant="caption" style={{ color: accent.ink }}>TODAY</ThemedText>
+      <ThemedText variant="tileMetric" style={styles.numeric} numberOfLines={1} adjustsFontSizeToFit>
+        {inverterReading(today[1], today[2])}
+      </ThemedText>
+      <ThemedText variant="caption" themeColor="textSecondary">Inverter generation</ThemedText>
+    </View>}
+    <View style={styles.energyPrevious}>
+      {previous.map(([label, value, unit]) => <View key={label}
+        style={[styles.energyPreviousCell, { backgroundColor: palette.inset, borderColor: palette.edge }]}>
+        <ThemedText variant="caption" themeColor="textSecondary">{label}</ThemedText>
+        <ThemedText variant="labelStrong" style={styles.numeric} numberOfLines={1} adjustsFontSizeToFit>
+          {inverterReading(value, unit)}
+        </ThemedText>
+      </View>)}
     </View>
-  ))}</View>;
+  </View>;
 }
 
 function ElectricalReadings({ unit, paired }: { unit: Inverter; paired: boolean }) {
@@ -282,23 +312,32 @@ function MpptInputs({ unit, paired }: { unit: Inverter; paired: boolean }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  scroll: { flex: 1 },
   sky: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.monitoringSky },
   content: { width: '100%', maxWidth: 600, alignSelf: 'center', padding: Spacing.comfortable, paddingBottom: Spacing.six, gap: Spacing.three },
+  projectContext: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, minHeight: 28, alignSelf: 'flex-start' },
   panel: { padding: Spacing.three, gap: Spacing.compact, borderWidth: StyleSheet.hairlineWidth, borderRadius: DashboardSurface.radius, borderCurve: 'continuous' },
+  panelHeading: { flexDirection: 'row', alignItems: 'center', gap: Spacing.compact,
+    paddingBottom: Spacing.compact, borderBottomWidth: StyleSheet.hairlineWidth },
+  panelIcon: { width: 38, height: 38, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
   shadow: { boxShadow: ProjectDashboardSurface.shadow },
   heroHeading: { flexDirection: 'row', alignItems: 'center', gap: Spacing.compact },
-  heroArtwork: { width: 64, height: 64, borderRadius: Radius.large, alignItems: 'center', justifyContent: 'center' },
-  artwork: { width: 47, height: 47 },
+  heroArtwork: { width: 42, height: 42, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
+  artwork: { width: 29, height: 29 },
   flex: { flex: 1, minWidth: 0 },
   flow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  flowMetric: { flex: 1, minWidth: 0, padding: Spacing.two, gap: Spacing.half, borderRadius: Radius.large, borderCurve: 'continuous' },
+  flowMetric: { flex: 1, minWidth: 0, padding: Spacing.two, gap: Spacing.half, borderRadius: Radius.medium, borderCurve: 'continuous' },
   efficiency: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   track: { height: 5, borderRadius: Radius.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: Radius.pill },
   numeric: { fontVariant: ['tabular-nums'] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 39, paddingVertical: Spacing.one },
   divider: { borderTopWidth: StyleSheet.hairlineWidth },
-  reading: { maxWidth: '49%', flexShrink: 1, textAlign: 'right' },
+  energyMetrics: { gap: Spacing.two },
+  energyToday: { borderRadius: Radius.large, borderWidth: StyleSheet.hairlineWidth,
+    padding: Spacing.compact, gap: Spacing.half },
+  energyPrevious: { flexDirection: 'row', gap: Spacing.two },
+  energyPreviousCell: { flex: 1, minWidth: 0, padding: Spacing.two, gap: Spacing.half,
+    borderRadius: Radius.medium, borderWidth: StyleSheet.hairlineWidth },
   metricGroup: { gap: Spacing.two },
   paired: { flexDirection: 'row' },
   circuit: { gap: Spacing.two, padding: Spacing.compact, borderRadius: Radius.large, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth },

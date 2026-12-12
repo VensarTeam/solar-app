@@ -1,11 +1,13 @@
 import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedApp } from '@react-native-firebase/messaging';
 import { File, Paths } from 'expo-file-system';
+import * as Notifications from 'expo-notifications';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
 import { ApiError } from '@/services/auth';
 import { setNotificationBadge, supportsNotificationBadge } from '@/services/notification-badge';
+import { isForegroundAlarmNotification, presentForegroundAlarm } from '@/services/push-notifications';
 import type { MonitoringClient } from '@/services/monitoring';
 import type { AlarmReference } from '@/services/alarms';
 
@@ -150,15 +152,40 @@ export function useNotificationInbox(accountId: string, client: MonitoringClient
       if (opened && alarm) setOpenedAlarmNotification(item);
     }
 
+    function openForegroundNotification(response: Notifications.NotificationResponse) {
+      if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      const data = response.notification.request.content.data ?? {};
+      if (!isForegroundAlarmNotification(data) || messageText(data.recipientId) !== accountId) return;
+      const id = `alarm/${messageText(data.projectId)}/${messageText(data.eventId)}`;
+      const item = history.current.find((entry) => entry.id === id);
+      if (item?.alarm) {
+        const opened = item.unread ? { ...item, unread: false } : item;
+        if (opened !== item) commit(history.current.map((entry) => entry === item ? opened : entry));
+        setOpenedAlarmNotification(opened);
+      }
+      Notifications.clearLastNotificationResponse();
+    }
+
     const unsubscribe: (() => void)[] = [];
     try {
       const messaging = getMessaging();
-      unsubscribe.push(onMessage(messaging, (message) => receive(message)));
+      unsubscribe.push(onMessage(messaging, (message) => {
+        const recipient = messageText(message.data?.recipientId);
+        if (recipient && recipient !== accountId) return;
+        receive(message);
+        void presentForegroundAlarm(message).catch((error) => {
+          if (__DEV__) console.warn('Could not present foreground alarm', error);
+        });
+      }));
       unsubscribe.push(onNotificationOpenedApp(messaging, (message) => receive(message, true)));
       void getInitialNotification(messaging).then((message) => receive(message, true)).catch(() => {});
     } catch {
       // A build without Firebase configuration can still open the inbox.
     }
+    const localResponse = Notifications.getLastNotificationResponse();
+    if (localResponse) openForegroundNotification(localResponse);
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(openForegroundNotification);
+    unsubscribe.push(() => responseSubscription.remove());
     return () => {
       active = false;
       unsubscribe.forEach((stop) => stop());

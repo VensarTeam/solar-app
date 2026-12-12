@@ -42,6 +42,8 @@ export const Gradients = {
   monitoringBanner: 'linear-gradient(90deg, #ECF2F8 0%, #ECF2F8 32%, #EBF2F9DE 54%, #DDE9F445 100%)',
   monitoringBannerDark: 'linear-gradient(90deg, #102536 0%, #102536 32%, #102536ED 58%, #10253685 100%)',
   monitoringSky: 'linear-gradient(180deg, #F7FAFC 0%, #F5F7F9 52%, #F4F6F7 100%)',
+  monitoringSummary: 'linear-gradient(135deg, #FFFFFF 0%, #FBFDFE 62%, #F6FAFB 100%)',
+  monitoringSummaryDark: 'linear-gradient(135deg, #0E2535 0%, #102737 62%, #142B3A 100%)',
   monitoringFeature: 'linear-gradient(135deg, #F4FAFB 0%, #ECF6F8 54%, #E2EFF5 100%)',
   monitoringFeatureDark: 'linear-gradient(135deg, #19333D 0%, #1B303E 58%, #202B3F 100%)',
   accountProfile: 'linear-gradient(125deg, #E7F2FF 0%, #F4F8FD 55%, #EAF6F5 100%)',
@@ -88,6 +90,7 @@ export const ProjectDashboardSurface = {
 } as const;
 
 export const DashboardTones = {
+  amber: { light: { tint: '#FBF5E9', border: '#EADFC7', ink: '#806128', icon: '#F3E7CE' }, dark: { tint: '#332A1C', border: '#59482B', ink: '#E8C484', icon: '#473823' } },
   aqua: { light: { tint: '#E7F4F6', border: '#C8E0E6', ink: '#215E73', icon: '#D6EBF0' }, dark: { tint: '#122E39', border: '#2B5060', ink: '#9AD6E5', icon: '#224655' } },
   sky: { light: { tint: '#EAF4FF', border: '#D5E6F6', ink: '#225B91', icon: '#D9EAFC' }, dark: { tint: '#11293C', border: '#294D68', ink: '#A2D1FF', icon: '#1F405B' } },
   indigo: { light: { tint: '#F1EEFF', border: '#E3DDF6', ink: '#55438A', icon: '#E7DFFF' }, dark: { tint: '#252139', border: '#4A4063', ink: '#D0BDF8', icon: '#3C325A' } },

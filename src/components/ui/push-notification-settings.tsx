@@ -1,5 +1,6 @@
 import { Bell1Stroke, CheckStroke, Gear1Stroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
+import { Host, Switch } from '@expo/ui';
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
@@ -9,6 +10,7 @@ import { SolarButton } from '@/components/ui/solar-button';
 import { Colors, DashboardSurface, DashboardTones, Radius, Spacing } from '@/constants/theme';
 import type { PushRegistrationStatus } from '@/hooks/use-mobile-push-registration';
 import { useTheme } from '@/hooks/use-theme';
+import { criticalAlertSoundEnabled, setCriticalAlertSoundEnabled } from '@/services/push-notifications';
 
 const pushDetails = {
   idle: { label: 'Off', description: 'Enable push notifications to get solar alarm alerts on this device.' },
@@ -28,6 +30,8 @@ export function PushNotificationSettings({ status, onEnable }: {
 }) {
   const theme = useTheme();
   const [settingsError, setSettingsError] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(criticalAlertSoundEnabled);
+  const [soundSaveError, setSoundSaveError] = useState(false);
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
 
   const light = theme === Colors.light;
@@ -47,6 +51,15 @@ export function PushNotificationSettings({ status, onEnable }: {
       void Linking.openSettings().catch(() => setSettingsError(true));
     } else {
       onEnable();
+    }
+  }
+
+  function changeCriticalSound(enabled: boolean) {
+    if (setCriticalAlertSoundEnabled(enabled)) {
+      setSoundEnabled(enabled);
+      setSoundSaveError(false);
+    } else {
+      setSoundSaveError(true);
     }
   }
 
@@ -76,6 +89,17 @@ export function PushNotificationSettings({ status, onEnable }: {
         <SolarButton title={action} onPress={handleAction} icon={actionIcon} loading={busy}
           variant={opensSettings ? 'secondary' : 'primary'} />
       )}
+      <View style={[styles.soundSetting, { borderColor: theme.border }]}>
+        <Host matchContents={{ vertical: true }} style={styles.soundControl}>
+          <Switch label="Critical alert sound" value={soundEnabled} onValueChange={changeCriticalSound} disabled={!enabled} />
+        </Host>
+        <ThemedText variant="caption" themeColor="textSecondary">
+          Use the special alert sound for critical notifications while the app is open. Other alerts use the normal sound.
+        </ThemedText>
+        {soundSaveError && <ThemedText variant="caption" themeColor="danger" accessibilityLiveRegion="polite">
+          Couldn’t save this sound setting. Try again.
+        </ThemedText>}
+      </View>
       {opensSettings && settingsError && (
         <ThemedText variant="caption" themeColor="danger" accessibilityLiveRegion="polite">
           Could not open device settings. Try again.
@@ -95,4 +119,6 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   badge: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderRadius: Radius.pill,
     borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
+  soundSetting: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.compact, gap: Spacing.one },
+  soundControl: { width: '100%' },
 });

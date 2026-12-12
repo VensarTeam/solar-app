@@ -3,7 +3,7 @@ import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import { MenuView } from '@expo/ui/community/menu';
 import {
   Bell1Stroke, Bolt2Stroke, Buildings1Stroke, CalendarDaysStroke, ChevronDownStroke,
-  ChevronRightStroke, Plug1Stroke, Search1Stroke, SlidersHorizontalSquare2Stroke, XmarkStroke,
+  Plug1Stroke, Search1Stroke, SlidersHorizontalSquare2Stroke, XmarkStroke,
 } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
@@ -20,7 +20,7 @@ import { MonitoringHeader } from '@/components/ui/monitoring-header';
 import { SolarCard } from '@/components/ui/solar-card';
 import { SolarField } from '@/components/ui/solar-field';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { AlarmSeverityColors, Colors, DashboardSurface, Radius, Spacing } from '@/constants/theme';
+import { AlarmSeverityColors, Colors, DashboardSurface, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useMonitoringData } from '@/hooks/use-monitoring-data';
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
@@ -57,7 +57,54 @@ function FilterMenu({ title, value, options, icon, onChange }: {
   title: string; value: string; options: { id: string; title: string }[]; icon: Icon; onChange: (value: string) => void;
 }) {
   const theme = useTheme();
+  const { height } = useWindowDimensions();
+  const [open, setOpen] = useState(false);
   const selectedLabel = options.find(({ id }) => id === value)?.title ?? value;
+  if (Platform.OS === 'android') {
+    return (
+      <View style={styles.grow}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${selectedLabel}`}
+          accessibilityState={{ expanded: open }} onPress={() => { Keyboard.dismiss(); setOpen(true); }}
+          style={({ pressed }) => [styles.filter, styles.filterOutline,
+            { backgroundColor: theme.backgroundElement, borderColor: theme.border }, pressed && styles.pressed]}>
+          <Lineicons icon={icon} size={16} strokeWidth={1.8} color={theme.primary} />
+          <ThemedText variant="labelStrong" numberOfLines={1} style={styles.grow}>{selectedLabel}</ThemedText>
+          <Lineicons icon={ChevronDownStroke} size={14} strokeWidth={1.8} color={theme.textSecondary} />
+        </Pressable>
+        <BottomSheet isPresented={open} onDismiss={() => setOpen(false)} containerColor={theme.backgroundElement}
+          contentPadding={{ top: Spacing.two, bottom: Spacing.comfortable, left: 0, right: 0 }}>
+          <RNHostView matchContents={{ vertical: true }}>
+            <View style={styles.selectionSheet}>
+              <View style={styles.selectionHeading}>
+                <ThemedText variant="subheading" accessibilityRole="header" style={styles.grow}>{title}</ThemedText>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title} selection`}
+                  onPress={() => setOpen(false)} style={styles.iconButton}>
+                  <Lineicons icon={XmarkStroke} size={18} strokeWidth={1.8} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+              <FlatList data={options} keyExtractor={({ id }) => id} nestedScrollEnabled
+                style={{ height: Math.min(options.length * 56, Math.round(height * 0.58)) }}
+                contentContainerStyle={styles.selectionList}
+                initialScrollIndex={Math.max(0, options.findIndex(({ id }) => id === value))}
+                getItemLayout={(_, index) => ({ length: 52, offset: index * 56, index })}
+                renderItem={({ item }) => {
+                  const selected = item.id === value;
+                  return <Pressable accessibilityRole="radio" accessibilityState={{ selected }}
+                    onPress={() => { if (!selected) onChange(item.id); setOpen(false); }}
+                    style={({ pressed }) => [styles.selectionOption,
+                      selected && { backgroundColor: theme.backgroundSelected }, pressed && styles.pressed]}>
+                    <View style={[styles.selectionRadio, { borderColor: selected ? theme.primary : theme.border }]}>
+                      {selected && <View style={[styles.selectionRadioDot, { backgroundColor: theme.primary }]} />}
+                    </View>
+                    <ThemedText variant="labelStrong" numberOfLines={2} style={styles.grow}>{item.title}</ThemedText>
+                  </Pressable>;
+                }} />
+            </View>
+          </RNHostView>
+        </BottomSheet>
+      </View>
+    );
+  }
   return (
     <MenuView title={title} style={styles.grow}
       actions={options.map((option) => ({ ...option, state: option.id === value ? 'on' : 'off' }))}
@@ -106,6 +153,10 @@ function DateRangeFields({ range, today, onChange }: { range: AlarmRange; today:
 function AlarmCard({ event, onOpen }: { event: AlarmEvent; onOpen: () => void }) {
   const theme = useTheme();
   const severityColors = AlarmSeverityColors[theme === Colors.light ? 'light' : 'dark'][event.severity];
+  const statusInk = event.status === 'Resolved' ? theme.success
+    : event.status === 'Acknowledged' ? theme.info : theme.textSecondary;
+  const statusFill = event.status === 'Resolved' ? theme.successSoft
+    : event.status === 'Acknowledged' ? theme.infoSoft : theme.monitoringCanvas;
   const automatic = event.resolutionSource === 'Automatic' || (!event.resolutionSource && Boolean(event.endedAt));
   const resolutionTime = event.resolvedAt ?? event.endedAt;
   const resolutionLabel = automatic ? 'Resolved automatically'
@@ -116,32 +167,58 @@ function AlarmCard({ event, onOpen }: { event: AlarmEvent; onOpen: () => void })
       <SolarCard style={[styles.card, theme === Colors.light && styles.cardShadow,
         event.status !== 'Resolved' && { borderStartColor: severityColors.ink, borderStartWidth: 2 }]}>
         <Pressable accessibilityRole="button" accessibilityHint="Shows alarm details"
-          onPress={onOpen} style={({ pressed }) => [styles.cardMain, pressed && styles.pressed]}>
-          <View style={[styles.iconTile, { backgroundColor: severityColors.tint }]}>
-            <Lineicons icon={event.category === 'grid' ? Bolt2Stroke : Bell1Stroke} size={18} strokeWidth={1.8} color={severityColors.ink} />
+          onPress={onOpen} style={({ pressed }) => [styles.cardTap, pressed && styles.pressed]}>
+          <View style={styles.cardHead}>
+            <View style={styles.cardTitleRow}>
+              <ThemedText variant="bodyStrong" numberOfLines={2} style={styles.grow}>{event.name}</ThemedText>
+              <View style={[styles.cardTag, { backgroundColor: statusFill }]}>
+                <View style={[styles.cardTagDot, { backgroundColor: statusInk }]} />
+                <ThemedText variant="caption" style={[styles.cardTagText, { color: statusInk }]}>{event.status}</ThemedText>
+              </View>
+            </View>
+            <View style={styles.cardSubtitleRow}>
+              <View style={styles.cardSource}>
+                <Lineicons icon={event.category === 'grid' ? Bolt2Stroke : Bell1Stroke}
+                  size={14} strokeWidth={1.8} color={theme.textSecondary} />
+                <ThemedText variant="caption" numberOfLines={1} style={styles.grow}>
+                  {event.inverterId || event.inverter} · Code {event.alarmCode}
+                </ThemedText>
+              </View>
+              <View style={[styles.cardTag, { backgroundColor: severityColors.tint }]}>
+                <View style={[styles.cardTagDot, { backgroundColor: severityColors.ink }]} />
+                <ThemedText variant="caption" style={[styles.cardTagText, { color: severityColors.ink }]}>{event.severity}</ThemedText>
+              </View>
+            </View>
           </View>
-          <View style={styles.grow}>
-            <ThemedText variant="bodyStrong">{event.name}</ThemedText>
-            <ThemedText variant="caption">{event.inverterId || event.inverter} · Code {event.alarmCode}</ThemedText>
+          <View style={[styles.cardDivider, { backgroundColor: theme.border }]} />
+          <View style={styles.cardMeta}>
+            <AlarmTimeRow label="Opened at" value={displayTime(event.startedAt)} />
+            {event.acknowledgedAt && <AlarmTimeRow label="Acknowledged at" value={displayTime(event.acknowledgedAt)}
+              note={event.acknowledgedByName ? `By ${event.acknowledgedByName}` : undefined} />}
+            {event.status === 'Resolved' && <AlarmTimeRow label="Resolved at" value={displayTime(resolutionTime)}
+              note={resolutionLabel} resolved />}
+            {event.resolutionSource === 'Operator' && !event.endedAt &&
+              <ThemedText variant="caption" style={[styles.cardNotice, { color: severityColors.ink }]}>
+                Inverter fault has yet to clear
+              </ThemedText>}
           </View>
-          <View style={styles.cardStatus}>
-            <StatusBadge label={event.status} tone={statusTones[event.status]} style={styles.cardBadge} />
-            <StatusBadge label={event.severity} colors={severityColors} style={styles.cardBadge} />
-          </View>
-          <Lineicons icon={ChevronRightStroke} size={14} strokeWidth={1.8} color={theme.textSecondary} />
         </Pressable>
-        <View style={styles.cardMeta}>
-          <ThemedText variant="caption">Opened {displayTime(event.startedAt)}</ThemedText>
-          {event.acknowledgedAt && <ThemedText variant="caption">
-            {event.acknowledgedByName ? `Acknowledged by ${event.acknowledgedByName}` : 'Acknowledged'} · {displayTime(event.acknowledgedAt)}
-          </ThemedText>}
-          {event.status === 'Resolved' && <ThemedText variant="caption" themeColor="success">
-            {resolutionLabel}{resolutionTime ? ` · ${displayTime(resolutionTime)}` : ''}
-          </ThemedText>}
-          {event.resolutionSource === 'Operator' && !event.endedAt &&
-            <ThemedText variant="caption" style={{ color: severityColors.ink }}>Inverter fault has yet to clear</ThemedText>}
-        </View>
       </SolarCard>
+    </View>
+  );
+}
+
+function AlarmTimeRow({ label, value, note, resolved = false }: {
+  label: string; value: string; note?: string; resolved?: boolean;
+}) {
+  return (
+    <View style={styles.cardTimeRow}>
+      <ThemedText variant="caption" themeColor={resolved ? 'success' : 'textSecondary'} style={styles.cardTimeLabel}>{label}</ThemedText>
+      <View style={styles.cardTimeValue}>
+        <ThemedText variant="caption" themeColor="text" style={styles.cardTimeText}>{value}</ThemedText>
+        {note && <ThemedText variant="caption" themeColor={resolved ? 'success' : 'textSecondary'}
+          style={styles.cardTimeNote}>{note}</ThemedText>}
+      </View>
     </View>
   );
 }
@@ -301,13 +378,13 @@ export function AlarmsScreen({ client, projects, projectsError, projectsFetching
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.frame, { backgroundColor: theme.monitoringCanvas }]}>
       <StatusBar style={theme === Colors.light ? 'dark' : 'light'} />
-      <FlatList data={filtered} keyExtractor={({ id }) => id} refreshControl={<RefreshControl {...refreshControl} />}
+      <MonitoringHeader title="Alarms" subtitle="Inverter alarm activity" />
+      <FlatList style={styles.list} data={filtered} keyExtractor={({ id }) => id} refreshControl={<RefreshControl {...refreshControl} />}
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         renderItem={({ item }) => <AlarmCard event={item}
           onOpen={() => { Keyboard.dismiss(); setOpenEvent(item); }} />}
         contentContainerStyle={{ paddingBottom: tabBarHeight > 0 ? tabBarHeight + Spacing.three : Spacing.five }}
         ListHeaderComponent={<>
-          <MonitoringHeader title="Alarms" subtitle="Inverter alarm activity" />
           <View style={[styles.content, styles.listHeader]}>
             {selected && <>
               <View style={styles.filterRow}>
@@ -425,6 +502,7 @@ export function AlarmsScreen({ client, projects, projectsError, projectsFetching
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
+  list: { flex: 1 },
   content: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable },
   group: { gap: Spacing.compact, paddingVertical: Spacing.three },
   listHeader: { gap: Spacing.two, paddingTop: Spacing.compact, paddingBottom: Spacing.two },
@@ -436,18 +514,38 @@ const styles = StyleSheet.create({
   filterRow: { flexDirection: 'row', gap: Spacing.two },
   filter: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44,
     paddingHorizontal: Spacing.two, borderRadius: Radius.medium },
+  selectionSheet: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable },
+  selectionHeading: { flexDirection: 'row', alignItems: 'center', paddingBottom: Spacing.two },
+  selectionList: { gap: Spacing.one, paddingBottom: Spacing.one },
+  selectionOption: { height: 52, flexDirection: 'row', alignItems: 'center', gap: Spacing.compact,
+    paddingHorizontal: Spacing.compact, borderRadius: Radius.medium },
+  selectionRadio: { width: 18, height: 18, borderWidth: 1.5, borderRadius: Radius.pill,
+    alignItems: 'center', justifyContent: 'center' },
+  selectionRadioDot: { width: 8, height: 8, borderRadius: Radius.pill },
   rowSpace: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: Spacing.comfortable, paddingBottom: Spacing.two },
-  card: { gap: Spacing.two, padding: Spacing.compact, borderRadius: Radius.extraLarge, borderWidth: StyleSheet.hairlineWidth },
+  card: { padding: 0, borderRadius: Radius.extraLarge, borderWidth: StyleSheet.hairlineWidth },
   cardShadow: { boxShadow: DashboardSurface.shadow },
-  cardMain: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
-  cardStatus: { alignItems: 'flex-end', flexShrink: 1, maxWidth: '44%', gap: Spacing.half },
-  cardBadge: { alignSelf: 'flex-end', paddingHorizontal: Spacing.two },
+  cardTap: { padding: Spacing.compact, gap: Spacing.one, borderRadius: Radius.extraLarge },
+  cardHead: { gap: Spacing.one },
+  cardTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
+  cardSubtitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  cardSource: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  cardTag: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: Spacing.one,
+    minHeight: 22, paddingHorizontal: Spacing.two, paddingVertical: Spacing.half, borderRadius: Radius.pill },
+  cardTagDot: { width: 5, height: 5, borderRadius: Radius.pill },
+  cardTagText: { fontFamily: Fonts.semibold },
+  cardDivider: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.half },
   cardMeta: { gap: Spacing.half },
+  cardTimeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
+  cardTimeLabel: { width: 96, flexShrink: 1 },
+  cardTimeValue: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
+  cardTimeText: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  cardTimeNote: { textAlign: 'right' },
+  cardNotice: { marginTop: Spacing.half },
   alarmActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two },
   alarmAction: { flexGrow: 1, minHeight: 44, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one,
     alignItems: 'center', justifyContent: 'center', borderRadius: Radius.medium },
   cardRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  iconTile: { width: 38, height: 38, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
   statusGrid: { flexDirection: 'row', gap: Spacing.two },
   statusTile: { flex: 1, borderRadius: Radius.large, minHeight: 48, justifyContent: 'center',
     paddingVertical: Spacing.one, paddingHorizontal: Spacing.two, borderWidth: 1 },

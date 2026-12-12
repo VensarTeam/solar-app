@@ -21,6 +21,9 @@ export function WelcomeSplashScreen({ ready, onComplete }: { ready: boolean; onC
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(reduceMotion ? 1 : 0);
   const [laidOut, setLaidOut] = useState(false);
+  const [logoLoaded, setLogoLoaded] = useState(false);
+  const [wordmarkLoaded, setWordmarkLoaded] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [minimumTimeElapsed, setMinimumTimeElapsed] = useState(false);
 
   const ring = useAnimatedProps(() => {
@@ -35,7 +38,13 @@ export function WelcomeSplashScreen({ ready, onComplete }: { ready: boolean; onC
   }));
 
   useEffect(() => {
-    if (!laidOut || reduceMotion) return;
+    if (!laidOut || !logoLoaded || !wordmarkLoaded || revealed) return;
+    SplashScreen.hide();
+    setRevealed(true);
+  }, [laidOut, logoLoaded, wordmarkLoaded, revealed]);
+
+  useEffect(() => {
+    if (!revealed || reduceMotion) return;
     progress.set(withTiming(0.94, {
       duration: 1800,
       easing: Easing.out(Easing.cubic),
@@ -46,10 +55,10 @@ export function WelcomeSplashScreen({ ready, onComplete }: { ready: boolean; onC
       clearTimeout(timer);
       cancelAnimation(progress);
     };
-  }, [laidOut, progress, reduceMotion]);
+  }, [progress, reduceMotion, revealed]);
 
   useEffect(() => {
-    if (!laidOut || !ready) return;
+    if (!revealed || !ready) return;
     if (reduceMotion) {
       onComplete();
       return;
@@ -63,15 +72,10 @@ export function WelcomeSplashScreen({ ready, onComplete }: { ready: boolean; onC
     }));
 
     return () => cancelAnimation(progress);
-  }, [laidOut, minimumTimeElapsed, onComplete, progress, ready, reduceMotion]);
+  }, [minimumTimeElapsed, onComplete, progress, ready, reduceMotion, revealed]);
 
   return (
-    <View style={styles.screen} onLayout={() => {
-      if (!laidOut) {
-        SplashScreen.hide();
-        setLaidOut(true);
-      }
-    }}>
+    <View style={styles.screen} onLayout={() => setLaidOut(true)}>
       <StatusBar style="dark" />
       <View style={styles.lockup}>
         <View style={styles.halo} pointerEvents="none" />
@@ -85,11 +89,13 @@ export function WelcomeSplashScreen({ ready, onComplete }: { ready: boolean; onC
           </Svg>
           <Animated.View style={[styles.badge, badgeMotion]}>
             <View style={styles.badgeInset}>
-              <Image source={vensar} style={styles.vensar} contentFit="contain" accessible accessibilityLabel="Vensar" />
+              <Image source={vensar} style={styles.vensar} contentFit="contain" onLoadEnd={() => setLogoLoaded(true)}
+                accessible accessibilityLabel="Vensar" />
             </View>
           </Animated.View>
         </View>
-        <Image source={solarEnergy} style={styles.wordmark} contentFit="contain" accessible accessibilityLabel="Solar Energy" />
+        <Image source={solarEnergy} style={styles.wordmark} contentFit="contain" onLoadEnd={() => setWordmarkLoaded(true)}
+          accessible accessibilityLabel="Solar Energy" />
       </View>
     </View>
   );

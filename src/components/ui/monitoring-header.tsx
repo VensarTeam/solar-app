@@ -1,4 +1,4 @@
-import { ArrowLeftStroke, Bell1Stroke } from '@lineiconshq/free-icons';
+import { ArrowLeftStroke, Bell1Stroke, ChevronDownStroke } from '@lineiconshq/free-icons';
 import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -14,10 +14,11 @@ const solarLandscape = require('@/assets/images/login-solar-dawn.jpg');
 const welcomeEntrance = FadeInUp.duration(280).delay(90).easing(Easing.bezier(0.23, 1, 0.32, 1));
 const quietEntrance = FadeIn.duration(140);
 
-export function MonitoringHeader({ title, subtitle, onBack, onNotifications, unreadNotificationCount = 0, showWelcome = false }: {
+export function MonitoringHeader({ title, subtitle, onBack, onTitlePress, onNotifications, unreadNotificationCount = 0, showWelcome = false }: {
   title: string;
   subtitle?: string;
   onBack?: () => void;
+  onTitlePress?: () => void;
   onNotifications?: () => void;
   unreadNotificationCount?: number;
   showWelcome?: boolean;
@@ -73,9 +74,18 @@ export function MonitoringHeader({ title, subtitle, onBack, onNotifications, unr
             </Animated.View>
           ) : (
             <View style={styles.heading}>
-              <ThemedText variant={onBack ? 'heading' : 'display'} accessibilityRole="header" style={styles.title}>
+              {onTitlePress ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Change project, current project ${title}`}
+                  accessibilityHint="Opens project selection" hitSlop={8}
+                  onPress={onTitlePress} style={({ pressed }) => [styles.titleAction, pressed && styles.pressed]}>
+                  <ThemedText variant="heading" numberOfLines={2} style={[styles.title, styles.titleActionText]}>{title}</ThemedText>
+                  <View style={[styles.titleChevron, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+                    <Lineicons icon={ChevronDownStroke} color={theme.primary} size={14} strokeWidth={1.8} />
+                  </View>
+                </Pressable>
+              ) : <ThemedText variant={onBack ? 'heading' : 'display'} accessibilityRole="header" style={styles.title}>
                 {title}
-              </ThemedText>
+              </ThemedText>}
               {subtitle && <ThemedText variant="label" themeColor="textSecondary">{subtitle}</ThemedText>}
             </View>
           )}
@@ -108,4 +118,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.72 },
   heading: { gap: Spacing.half, paddingTop: Spacing.compact, paddingBottom: Spacing.comfortable },
   title: { letterSpacing: -0.8 },
+  titleAction: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  titleActionText: { flexShrink: 1 },
+  titleChevron: { width: 25, height: 25, borderRadius: Radius.pill, borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center', justifyContent: 'center' },
 });
