@@ -64,3 +64,6 @@ yarn-error.*
 example
 
 # ios/ and android/ are intentionally tracked after prebuild.
+
+# Local Android release signing credentials (back up securely)
+.signing/

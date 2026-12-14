@@ -44,6 +44,24 @@ with `npx expo prebuild --no-install` (or `--clean` to recreate both folders);
 repeatable native customizations should be
 represented in config plugins before doing so.
 
+## Android release APK
+
+The local release signing key and passwords are stored in the ignored `.signing/`
+folder. Back up **both files** there securely before distributing an APK. Keep this
+key for future updates; a newly generated key cannot update an existing install.
+If the app is already on Google Play, use its existing upload key instead.
+
+From the project root, build a signed, compressed APK with:
+
+```bash
+cd android
+JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' ./gradlew :app:assembleRelease
+```
+
+The result is `android/app/build/outputs/apk/release/app-release.apk` (version
+1.0.0). The local key is separate from any EAS managed key. To use EAS for store
+releases, configure EAS to use the same upload key so signatures remain consistent.
+
 ## Push notifications
 
 On a native build, complete mobile sign-in and allow notifications. The app

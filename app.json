@@ -71,6 +71,10 @@
       [
         "expo-build-properties",
         {
+          "android": {
+            "enableBundleCompression": true,
+            "useLegacyPackaging": true
+          },
           "ios": {
             "useFrameworks": "dynamic"
           }

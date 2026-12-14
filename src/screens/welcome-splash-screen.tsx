@@ -39,8 +39,11 @@ export function WelcomeSplashScreen({ ready, onComplete }: { ready: boolean; onC
 
   useEffect(() => {
     if (!laidOut || !logoLoaded || !wordmarkLoaded || revealed) return;
-    SplashScreen.hide();
-    setRevealed(true);
+    let mounted = true;
+    void SplashScreen.hideAsync().then(() => {
+      if (mounted) setRevealed(true);
+    });
+    return () => { mounted = false; };
   }, [laidOut, logoLoaded, wordmarkLoaded, revealed]);
 
   useEffect(() => {
