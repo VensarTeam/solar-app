@@ -11,7 +11,7 @@ import { Lineicons } from '@lineiconshq/react-native-lineicons';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useContext, useState, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Keyboard, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions, type ViewProps } from 'react-native';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { PieChart } from 'react-native-gifted-charts';
@@ -37,6 +37,7 @@ import { useCountUpValue } from '@/hooks/use-count-up-value';
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { energyWithCurrentReading, projectEnergy, projectEquipmentHealth, projectGridReadings, roundReading, telemetryNumber } from '@/services/dashboard-values';
+import { mergePowerTrend } from '@/services/project-trend';
 import { type Session } from '@/services/auth';
 import {
   GENERATION_TARIFF, hasMeter, isFresh, liveMeter, meterTimestamp, POLL_MS,
@@ -184,16 +185,17 @@ function LivePowerIndicator({ live }: { live: boolean }) {
   );
 }
 
-function Figure({ label, value, live }: {
-  label: string; value: string; live?: boolean;
+function Figure({ label, value, live, compact = false }: {
+  label: string; value: string; live?: boolean; compact?: boolean;
 }) {
   return (
     <View style={styles.grow}>
       <View style={styles.powerLabel}>
-        <ThemedText variant="caption" style={styles.metricTitle}>{label}</ThemedText>
+        <ThemedText variant="caption" style={[styles.metricTitle, compact && styles.portfolioFigureLabel]}>{label}</ThemedText>
         {live !== undefined && <LivePowerIndicator live={live} />}
       </View>
-      <ThemedText variant="bodyStrong" style={styles.numeric}>{value}</ThemedText>
+      <ThemedText variant="bodyStrong" numberOfLines={compact ? 1 : undefined}
+        adjustsFontSizeToFit={compact} style={[styles.numeric, compact && styles.portfolioFigureValue]}>{value}</ThemedText>
     </View>
   );
 }
@@ -452,7 +454,7 @@ function CountUpPower({ reading, project, compact = false }: { reading: LivePowe
   const finalValue = reading.unit === 'kW' ? livePowerLabel(reading.value) : fixedAmount(reading.value, 'MW', 2);
   return <ThemedText variant={compact ? 'subheading' : 'tileMetric'} accessibilityLabel={finalValue}
     numberOfLines={compact || !project ? 1 : undefined} adjustsFontSizeToFit={compact || !project} minimumFontScale={0.78}
-    style={[styles.numeric, compact && styles.projectPowerValue]}>{shown}</ThemedText>;
+    style={[styles.numeric, compact && styles.projectPowerValue, !project && styles.portfolioMetric]}>{shown}</ThemedText>;
 }
 
 function SummaryGrid({ figures, project = false }: {
@@ -474,7 +476,8 @@ function SummaryGrid({ figures, project = false }: {
     <MonitoringCard project={project} style={[styles.summaryCard, !project && styles.portfolioSummaryCard,
       !project && { backgroundImage: theme === Colors.light ? Gradients.monitoringSummary : Gradients.monitoringSummaryDark }]}>
       {rows.map((row, index) => (
-        <View key={row[0].label} style={[styles.summaryRow, index > 0 && styles.summaryRowDivider, { borderColor: divider }]}>
+        <View key={row[0].label} style={[styles.summaryRow, !project && styles.portfolioSummaryRow,
+          index > 0 && styles.summaryRowDivider, { borderColor: divider }]}>
           {row.map(({ label, value, detail, tone, live, icon, positive, horizontal, countUp }, column) => {
             const palette = tone && DashboardTones[tone][theme === Colors.light ? 'light' : 'dark'];
             if (project && index === 0) {
@@ -502,10 +505,10 @@ function SummaryGrid({ figures, project = false }: {
               return (
                 <View key={label} style={[styles.summaryItem, styles.summaryItemHorizontal]}>
                   <View style={styles.grow}>
-                    <ThemedText variant="labelStrong">{label}</ThemedText>
-                    {detail && <ThemedText variant="caption">{detail}</ThemedText>}
+                    <ThemedText variant="labelStrong" style={!project && styles.portfolioLabel}>{label}</ThemedText>
+                    {detail && <ThemedText variant="caption" style={!project && styles.portfolioDetail}>{detail}</ThemedText>}
                   </View>
-                  <ThemedText variant="tileMetric" style={styles.numeric}>{value}</ThemedText>
+                  <ThemedText variant="tileMetric" style={[styles.numeric, !project && styles.portfolioMetric]}>{value}</ThemedText>
                 </View>
               );
             }
@@ -518,7 +521,7 @@ function SummaryGrid({ figures, project = false }: {
                       <Lineicons icon={icon} size={project ? 14 : 13} strokeWidth={1.8}
                         color={project ? palette?.ink ?? projectSurface.icon : theme.solarEyebrow} />
                     </View>}
-                    <ThemedText variant="labelStrong" style={[styles.metricTitle,
+                    <ThemedText variant="labelStrong" style={[styles.metricTitle, !project && styles.portfolioLabel,
                       project ? palette && { color: palette.ink } : { color: theme.textSecondary }]}>{label}</ThemedText>
                   </View>
                   {live !== undefined && <LivePowerIndicator live={live} />}
@@ -526,8 +529,8 @@ function SummaryGrid({ figures, project = false }: {
                 {countUp ? <CountUpPower reading={countUp} project={project} />
                   : <ThemedText variant="tileMetric" themeColor={positive ? 'success' : undefined}
                     numberOfLines={project ? undefined : 1} adjustsFontSizeToFit={!project} minimumFontScale={0.78}
-                    style={styles.numeric}>{value}</ThemedText>}
-                {detail && <ThemedText variant="caption">{detail}</ThemedText>}
+                    style={[styles.numeric, !project && styles.portfolioMetric]}>{value}</ThemedText>}
+                {detail && <ThemedText variant="caption" style={!project && styles.portfolioDetail}>{detail}</ThemedText>}
               </View>
             );
           })}
@@ -551,15 +554,17 @@ function EnergyFeature({ today, yesterday, lifetime, detail, partial, project = 
       }]} />
       <View style={styles.heading}>
         <View style={styles.grow}>
-          <ThemedText variant="labelStrong" themeColor={project ? 'success' : 'solarEyebrow'}>{project ? 'Today’s Energy' : 'Today’s Total Energy'}</ThemedText>
-          <ThemedText variant={project ? 'title' : 'tileMetric'} themeColor="success" style={styles.numeric}>{today}</ThemedText>
+          <ThemedText variant="labelStrong" themeColor={project ? 'success' : 'solarEyebrow'}
+            style={!project && styles.portfolioLabel}>{project ? 'Today’s Energy' : 'Today’s Total Energy'}</ThemedText>
+          <ThemedText variant={project ? 'title' : 'tileMetric'} themeColor="success"
+            style={[styles.numeric, !project && styles.portfolioMetric]}>{today}</ThemedText>
           {detail && <ThemedText variant="caption">{detail}</ThemedText>}
         </View>
         <IconTile icon={Sun1Stroke} solar compact={project} />
       </View>
       <View style={[styles.featureSecondary, { borderColor: project ? projectSurface.separator : theme.solarOutline }]}>
-        <Figure label={project ? 'Yesterday’s Energy' : 'Yesterday’s Total Energy'} value={yesterday} />
-        <Figure label="Total Energy Till Date" value={lifetime} />
+        <Figure label={project ? 'Yesterday’s Energy' : 'Yesterday’s Total Energy'} value={yesterday} compact={!project} />
+        <Figure label="Total Energy Till Date" value={lifetime} compact={!project} />
       </View>
       {projectValues}
       {partial && <ThemedText variant="caption" style={styles.description}>{partial}</ThemedText>}
@@ -647,7 +652,7 @@ function ProjectEnergyShare({ readings }: { readings: SiteReading[] }) {
 
   return (
     <MonitoringCard style={styles.overviewCard}>
-      <ThemedText variant="heading" accessibilityRole="header">Energy by Project</ThemedText>
+      <ThemedText variant="heading" accessibilityRole="header" style={styles.portfolioSectionHeading}>Energy by Project</ThemedText>
       <View style={[styles.chartSummary, { backgroundColor: theme.monitoringCanvas }]}>
         <View style={styles.donut}>
           <PieChart donut data={donut} radius={donutSize / 2} innerRadius={47}
@@ -704,7 +709,7 @@ function ProjectPreviewList({ readings, onOpen, onViewProjects }: {
   return (
     <View style={styles.section}>
       <View style={styles.heading}>
-        <ThemedText variant="heading" accessibilityRole="header">Projects ({readings.length})</ThemedText>
+        <ThemedText variant="heading" accessibilityRole="header" style={styles.portfolioSectionHeading}>Projects ({readings.length})</ThemedText>
         {onViewProjects && <Pressable onPress={onViewProjects} accessibilityRole="button" style={[styles.action, styles.projectLink]}>
           <ThemedText variant="labelStrong" themeColor="primary">View all</ThemedText>
           <Lineicons icon={ChevronRightStroke} size={14} strokeWidth={1.8} color={theme.primary} />
@@ -795,7 +800,7 @@ export function PortfolioScreen({ resource, meters, onRefresh, onOpen, directory
     ? `${fixed1.format(power.value / (capacity.value * 10))}%` : '—';
   return (
     <Frame hideScrollIndicator compact={!directory} searchable={directory} onRefresh={onRefresh} header={<MonitoringHeader title={directory ? 'Projects' : 'Dashboard'}
-      subtitle={directory ? 'Monitor your solar sites' : 'Your solar portfolio at a glance'}
+      subtitle={directory ? 'Monitor your solar sites' : 'Your solar portfolio at a glance'} compactTitle={!directory}
       onNotifications={onNotifications} unreadNotificationCount={unreadNotificationCount} showWelcome={!directory && showWelcome} />}>
       {portfolioError ? <State label={data ? 'Some project data couldn’t refresh' : 'Couldn’t load projects'}
         retry={onRefresh} retrying={resource.fetching || meters.fetching} />
@@ -898,6 +903,7 @@ export function SiteScreen({ site, projects, client, onBack, onSelectProject, on
   const loadMonth = useCallback((signal: AbortSignal) => client.energy(site.id, signal, 'Month'), [client, site.id]);
   const loadInverters = useCallback((signal: AbortSignal) => client.inverters(site.id, signal), [client, site.id]);
   const loadPowerTrend = useCallback((signal: AbortSignal) => client.trend(site.id, trendDay, signal), [client, site.id, trendDay]);
+  const loadTrendHistory = useCallback((signal: AbortSignal) => client.trendHistory(site.id, trendDay, signal), [client, site.id, trendDay]);
   const meterState = useMonitoringData(loadMeter, focused, POLL_MS);
   const plant = useMonitoringData(loadPlant, focused, POLL_MS);
   const energy = useMonitoringData(loadEnergy, focused, 300_000);
@@ -906,6 +912,8 @@ export function SiteScreen({ site, projects, client, onBack, onSelectProject, on
   const monthEnergy = useMonitoringData(loadMonth, focused, 300_000);
   const inverters = useMonitoringData(loadInverters, focused, POLL_MS);
   const powerTrend = useMonitoringData(loadPowerTrend, focused, 60_000);
+  const trendHistory = useMonitoringData(loadTrendHistory, focused, 60_000);
+  const chartTrend = useMemo(() => mergePowerTrend(powerTrend.data, trendHistory.data ?? undefined), [powerTrend.data, trendHistory.data]);
   const meter = meterState.data ?? null;
   const summary = plant.data;
   const plantEnergy = summary?.energy;
@@ -977,9 +985,9 @@ export function SiteScreen({ site, projects, client, onBack, onSelectProject, on
         onSelectProject(next);
       }} />}
   </>;
-  const hasProjectData = Boolean(meterState.data || summary || powerTrend.data || fleet || recent || monthHistory || generation.data);
+  const hasProjectData = Boolean(meterState.data || summary || chartTrend || fleet || recent || monthHistory || generation.data);
 
-  const sources = [meterState, plant, energy, generation, forecast, monthEnergy, inverters, powerTrend];
+  const sources = [meterState, plant, energy, generation, forecast, monthEnergy, inverters, powerTrend, trendHistory];
   const failed = sources.filter(({ error }) => Boolean(error));
   const loadingProject = !hasProjectData && sources.some(({ loading }) => loading);
   const retryState = failed.length > 0 && (
@@ -1024,9 +1032,9 @@ export function SiteScreen({ site, projects, client, onBack, onSelectProject, on
             </Pressable>
           ))}
         </View>
-        {powerTrend.data && <ProjectPowerChart key={powerTrend.data.from} trend={powerTrend.data} capacityKw={(summary?.plant.capacityAcMw || site.capacityMw || 0) * 1000} />}
-        {!powerTrend.data && <ThemedText variant="caption">
-          {powerTrend.loading ? 'Loading readings…' : 'Readings unavailable'}
+        {chartTrend && <ProjectPowerChart key={`${site.id}-${trendDay}`} trend={chartTrend} capacityKw={(summary?.plant.capacityAcMw || site.capacityMw || 0) * 1000} />}
+        {!chartTrend && <ThemedText variant="caption">
+          {powerTrend.loading || trendHistory.loading ? 'Loading readings…' : 'Readings unavailable'}
         </ThemedText>}
       </ProjectSection>
 
@@ -1316,6 +1324,13 @@ const styles = StyleSheet.create({
   sky: { ...StyleSheet.absoluteFill, backgroundImage: Gradients.monitoringSky },
   summaryCard: { paddingVertical: Spacing.one },
   portfolioSummaryCard: { paddingVertical: 0 },
+  portfolioSummaryRow: { paddingVertical: Spacing.one + Spacing.half },
+  portfolioLabel: { fontSize: 12, lineHeight: 17 },
+  portfolioDetail: { fontSize: 11, lineHeight: 15 },
+  portfolioMetric: { fontSize: 20, lineHeight: 25 },
+  portfolioFigureLabel: { fontSize: 11, lineHeight: 15 },
+  portfolioFigureValue: { fontSize: 15, lineHeight: 21 },
+  portfolioSectionHeading: { fontSize: 20, lineHeight: 26 },
   summaryRow: { flexDirection: 'row', alignItems: 'stretch', paddingVertical: Spacing.two },
   summaryRowDivider: { borderTopWidth: StyleSheet.hairlineWidth },
   summaryItem: { flex: 1, minWidth: 0, gap: Spacing.half },

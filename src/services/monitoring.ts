@@ -1,5 +1,6 @@
 import { recentAlarmRange, type AlarmAction, type AlarmEvent, type AlarmRange, type AlarmReference, type AlarmSnapshot } from './alarms';
 import { ApiError, ApiTransportError, logout, refreshSession, request, saveSession, type Session } from './auth';
+import { parseMeterHistory, trendFromMeterHistory, trendHistoryWindow } from './project-trend';
 
 type SentAlarmNotification = {
   eventId: string;
@@ -95,7 +96,7 @@ export type GenerationForecast = {
   today: string;
   days: { date: string; sunrise: string; sunset: string }[];
 };
-export type PowerTrend = { from: string; points: { label: string; power: number | null; irradiance?: number | null; ghi?: number | null; gti?: number | null }[] };
+export type PowerTrend = { from: string; points: { label: string; power: number | null; irradiance?: number | null; ghi?: number | null; gti?: number | null; isLive?: boolean }[] };
 export type PeakGeneration = { peakDate?: string | null; peakDayGenKwh: number; source: string };
 export type TrendDay = 'Today' | 'Yesterday';
 export type InverterUnit = {
@@ -311,6 +312,16 @@ export function createMonitoringClient(initial: Session) {
       get<GenerationForecast>(`/forecast/${encodeURIComponent(id)}/generation`, signal),
     trend: (id: string, day: TrendDay, signal: AbortSignal) =>
       get<PowerTrend>(`/dashboard/${encodeURIComponent(id)}/trend?range=${day}`, signal),
+    async trendHistory(id: string, day: TrendDay, signal: AbortSignal) {
+      const window = trendHistoryWindow(day);
+      const query = new URLSearchParams({ from: window.from, to: window.to, limit: '50000' });
+      const tags = ['HT_KW', 'WMS_GHI', 'WMS_GTI'] as const;
+      const results = await Promise.allSettled(tags.map((tag) =>
+        get<unknown>(`/telemetry/meter/${encodeURIComponent(id)}/history/${tag}?${query}`, signal)));
+      if (signal.aborted) throw new Error('Request cancelled.');
+      const rows = results.map((result) => result.status === 'fulfilled' ? parseMeterHistory(result.value) : []);
+      return trendFromMeterHistory(window.from, { power: rows[0], ghi: rows[1], gti: rows[2] }) ?? null;
+    },
     peak: (id: string, signal: AbortSignal) =>
       get<PeakGeneration>(`/dashboard/${encodeURIComponent(id)}/peak-day-gen`, signal),
     inverters: (id: string, signal: AbortSignal) => get<InverterFleet>(`/telemetry/inverter/${encodeURIComponent(id)}/units`, signal),

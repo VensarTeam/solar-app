@@ -1,7 +1,8 @@
 import { LinearGradient as SurfaceGradient } from 'expo-linear-gradient';
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
+import Animated, { cancelAnimation, Easing, useAnimatedProps, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, ClipPath, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
@@ -10,8 +11,10 @@ import { useTheme } from '@/hooks/use-theme';
 import { PROJECT_IRRADIANCE_MAX, projectPowerAxisMax, telemetryNumber } from '@/services/dashboard-values';
 import type { PowerTrend } from '@/services/monitoring';
 
-const dayMinutes = 24 * 60;
 const sampleInterval = 5;
+const solarStart = 6 * 60;
+const solarEnd = 19 * 60;
+const solarWindow = solarEnd - solarStart;
 const plotHeight = 190;
 const minimumWindow = 90;
 const pad = { left: 43, right: 42, top: 23 };
@@ -21,13 +24,14 @@ const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 const irradianceKeys = ['ghi', 'gti'] as const;
 const keys = ['power', ...irradianceKeys] as const;
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 type Key = typeof keys[number];
 type Sample = { minute: number } & Record<Key, number | null>;
 type Viewport = { from: number; until: number };
 
 function boundedWindow(from: number, duration: number): Viewport {
-  const span = Math.min(dayMinutes, Math.max(minimumWindow, duration));
-  const start = Math.min(dayMinutes - span, Math.max(0, from));
+  const span = Math.min(solarWindow, Math.max(minimumWindow, duration));
+  const start = Math.min(solarEnd - span, Math.max(solarStart, from));
   return { from: start, until: start + span };
 }
 
@@ -45,12 +49,20 @@ function collectSamples(points: PowerTrend['points']): Sample[] {
     const match = /^(\d{2}):(\d{2})$/.exec(label);
     if (!match) continue;
     const minutes = Number(match[2]);
-    const minute = Number(match[1]) * 60 + minutes;
-    if (minutes >= 60 || minute > dayMinutes) continue;
+    const readingMinute = Number(match[1]) * 60 + minutes;
+    if (minutes >= 60 || readingMinute < solarStart || readingMinute > solarEnd) continue;
+    // The web chart's history uses five-minute slots, but its live point can have
+    // an exact-minute label. Keep the latest reading inside the same slot.
+    const minute = Math.floor(readingMinute / sampleInterval) * sampleInterval;
+    const previous = byMinute.get(minute);
     const measuredPower = telemetryNumber(power);
+    const measuredGhi = telemetryNumber(ghi ?? irradiance);
+    const measuredGti = telemetryNumber(gti ?? irradiance);
     byMinute.set(minute, {
-      minute, power: measuredPower === null ? null : measuredPower * 1000,
-      ghi: telemetryNumber(ghi ?? irradiance), gti: telemetryNumber(gti ?? irradiance),
+      minute,
+      power: measuredPower === null ? previous?.power ?? null : measuredPower * 1000,
+      ghi: measuredGhi ?? previous?.ghi ?? null,
+      gti: measuredGti ?? previous?.gti ?? null,
     });
   }
   return [...byMinute.values()].sort((left, right) => left.minute - right.minute);
@@ -71,7 +83,7 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
   const powerFill = `project-trend-power-${plotId}`;
   const palette = ProjectDashboardSurface[theme === Colors.light ? 'light' : 'dark'];
   const [width, setWidth] = useState(0);
-  const [viewport, setViewport] = useState<Viewport>({ from: 0, until: dayMinutes });
+  const [viewport, setViewport] = useState<Viewport>({ from: solarStart, until: solarEnd });
   const viewportRef = useRef(viewport);
   const pinchStart = useRef<{ viewport: Viewport; anchor: number } | undefined>(undefined);
   const panStart = useRef<Viewport | undefined>(undefined);
@@ -87,7 +99,7 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
   const drawOrder = [series[1], series[2], series[0]].filter(({ key }) => !hidden.includes(key));
   const { from, until } = viewport;
   const span = until - from;
-  const zoomed = span < dayMinutes - 1;
+  const zoomed = span < solarWindow - 1;
   const plotWidth = Math.max(1, width - pad.left - pad.right);
   const x = useCallback((minute: number) => pad.left + (minute - from) / (until - from) * plotWidth, [from, plotWidth, until]);
   const windowSamples = useMemo(() => samples.filter(({ minute }) => minute >= from && minute <= until), [from, samples, until]);
@@ -137,7 +149,7 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
     onUpdate: ({ x, translationX }) => {
       if (pinchStart.current) return;
       const start = panStart.current;
-      if (start && start.until - start.from < dayMinutes - 1) {
+      if (start && start.until - start.from < solarWindow - 1) {
         const duration = start.until - start.from;
         changeViewport(boundedWindow(start.from - translationX / plotWidth * duration, duration));
       } else inspect(x);
@@ -191,7 +203,7 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
       <View style={styles.toolbar}>
         <View>
           <ThemedText variant="caption">{stamp || 'IST'}</ThemedText>
-          <ThemedText variant="caption" themeColor="textSecondary">{clock(Math.round(from))}–{clock(Math.round(until))} visible</ThemedText>
+          <ThemedText variant="caption" themeColor="textSecondary">{clock(Math.round(from / sampleInterval) * sampleInterval)}–{clock(Math.round(until / sampleInterval) * sampleInterval)} visible</ThemedText>
         </View>
         <View style={styles.actions}>
           {selection !== undefined && <Pressable accessibilityRole="button" onPress={() => setSelection(undefined)} style={styles.action}>
@@ -205,10 +217,10 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
             disabled={span <= minimumWindow + 1} onPress={() => zoom(2)} style={[styles.action, styles.zoomButton, { backgroundColor: palette.inset }]}>
             <ThemedText variant="labelStrong" themeColor={span <= minimumWindow + 1 ? 'textSecondary' : 'primary'}>+</ThemedText>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={zoomed ? 'Show full day' : 'Zoom to daylight hours'}
-            onPress={() => { changeViewport(zoomed ? { from: 0, until: dayMinutes } : { from: 360, until: 1140 }); setSelection(undefined); }}
+          <Pressable accessibilityRole="button" accessibilityLabel="Fit solar hours" accessibilityState={{ disabled: !zoomed }}
+            disabled={!zoomed} onPress={() => { changeViewport({ from: solarStart, until: solarEnd }); setSelection(undefined); }}
             style={[styles.action, styles.zoom, { backgroundColor: palette.selected }]}>
-            <ThemedText variant="caption" themeColor="primary">{zoomed ? 'Fit' : 'Daylight'}</ThemedText>
+            <ThemedText variant="caption" themeColor={zoomed ? 'primary' : 'textSecondary'}>Fit</ThemedText>
           </Pressable>
         </View>
       </View>
@@ -249,7 +261,7 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
                 <Svg width={width} height={bottom + 25}>
                   <Defs>
                     <LinearGradient id={powerFill} x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor={TrendSeriesColors.power} stopOpacity={0.18} />
+                      <Stop offset="0%" stopColor={TrendSeriesColors.power} stopOpacity={0.22} />
                       <Stop offset="100%" stopColor={TrendSeriesColors.power} stopOpacity={0.02} />
                     </LinearGradient>
                     <ClipPath id={clipId}><Rect x={pad.left} y={pad.top - 2} width={plotWidth} height={plotHeight + 4} /></ClipPath>
@@ -266,7 +278,7 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
                     );
                   })}
                   {ticks.map((minute) => (
-                    <SvgColumn key={minute} at={x(minute)} label={clock(minute)} line={palette.separator} ink={palette.icon} />
+                    <SvgColumn key={minute} at={x(minute)} label={clock(minute)} ink={palette.icon} />
                   ))}
                   <G clipPath={`url(#${clipId})`}>
                     {drawOrder.map(({ key, color }) => (
@@ -295,6 +307,67 @@ export function ProjectPowerChart({ trend, capacityKw = 0 }: { trend: PowerTrend
   );
 }
 
+// Monotone cubic segments pass through each reading without overshooting peaks.
+// The web chart connects available readings across missing five-minute slots.
+function smoothLine(points: { minute: number; value: number }[], x: (minute: number) => number, maximum: number) {
+  const coordinates = points.map(({ minute, value }) => ({ x: x(minute), y: plotY(value, maximum) }));
+  const slopes = coordinates.slice(1).map((point, index) =>
+    (point.y - coordinates[index].y) / (point.x - coordinates[index].x));
+  const tangents = coordinates.map((_, index) => {
+    if (index === 0) return slopes[0];
+    if (index === coordinates.length - 1) return slopes.at(-1)!;
+    const previous = slopes[index - 1];
+    const next = slopes[index];
+    return previous * next <= 0 ? 0 : 2 * previous * next / (previous + next);
+  });
+  let path = `M${coordinates[0].x},${coordinates[0].y}`;
+  let length = 0;
+  for (let index = 0; index < slopes.length; index++) {
+    const start = coordinates[index];
+    const end = coordinates[index + 1];
+    const dx = end.x - start.x;
+    const slope = slopes[index];
+    let first = tangents[index];
+    let second = tangents[index + 1];
+    if (slope === 0) {
+      first = 0;
+      second = 0;
+    } else {
+      const ratio = Math.hypot(first / slope, second / slope);
+      if (ratio > 3) {
+        first *= 3 / ratio;
+        second *= 3 / ratio;
+      }
+    }
+    const control1 = { x: start.x + dx / 3, y: start.y + first * dx / 3 };
+    const control2 = { x: end.x - dx / 3, y: end.y - second * dx / 3 };
+    path += ` C${control1.x},${control1.y} ${control2.x},${control2.y} ${end.x},${end.y}`;
+    // The control polygon is an upper bound, so the dash always covers the full curve.
+    length += Math.hypot(control1.x - start.x, control1.y - start.y)
+      + Math.hypot(control2.x - control1.x, control2.y - control1.y)
+      + Math.hypot(end.x - control2.x, end.y - control2.y);
+  }
+  return { path, length: Math.max(1, length * 1.01) };
+}
+
+function PowerStroke({ path, length, color }: { path: string; length: number; color: string }) {
+  const reduceMotion = useReducedMotion();
+  const dashOffset = useSharedValue(reduceMotion ? 0 : length);
+  const animatedProps = useAnimatedProps(() => ({ strokeDashoffset: dashOffset.get() }));
+
+  useEffect(() => {
+    if (reduceMotion) {
+      dashOffset.set(0);
+      return;
+    }
+    dashOffset.set(withTiming(0, { duration: 850, easing: Easing.bezier(0.23, 1, 0.32, 1) }));
+    return () => cancelAnimation(dashOffset);
+  }, [dashOffset, reduceMotion]);
+
+  return <AnimatedPath d={path} fill="none" stroke={color} strokeWidth={2.2}
+    strokeDasharray={`${length} ${length}`} strokeLinecap="round" strokeLinejoin="round" animatedProps={animatedProps} />;
+}
+
 const TrendSeries = memo(function TrendSeries({ series, color, points, x, maximum, fill }: {
   series: Key; color: string; fill?: string; points: Sample[]; x: (minute: number) => number; maximum: number;
 }) {
@@ -303,19 +376,21 @@ const TrendSeries = memo(function TrendSeries({ series, color, points, x, maximu
     const value = point[series];
     if (value === null) continue;
     const group = groups.at(-1);
-    const last = group?.at(-1);
     const sample = { minute: point.minute, value };
-    if (group && last && point.minute - last.minute <= sampleInterval) group.push(sample);
+    if (group) group.push(sample);
     else groups.push([sample]);
   }
   return groups.map((group) => {
     const first = group[0];
     const last = group[group.length - 1];
-    if (first === last) return <Circle key={first.minute} cx={x(first.minute)} cy={plotY(first.value, maximum)} r={2} fill={color} />;
-    const line = group.map(({ minute, value }, i) => `${i ? 'L' : 'M'}${x(minute)},${plotY(value, maximum)}`).join(' ');
+    if (first === last) return <Circle key={first.minute} cx={x(first.minute)} cy={plotY(first.value, maximum)} r={2.8} fill={color} />;
+    const { path, length } = smoothLine(group, x, maximum);
     return <G key={first.minute}>
-      {fill && <Path d={`${line} L${x(last.minute)},${bottom} L${x(first.minute)},${bottom} Z`} fill={`url(#${fill})`} />}
-      <Path d={line} fill="none" stroke={color} strokeWidth={series === 'power' ? 2.7 : 1.8} strokeLinejoin="round" strokeLinecap="round" />
+      {fill && <Path d={`${path} L${x(last.minute)},${bottom} L${x(first.minute)},${bottom} Z`} fill={`url(#${fill})`} />}
+      {series === 'power'
+        ? <PowerStroke path={path} length={length} color={color} />
+        : <Path d={path} fill="none" stroke={color} strokeWidth={1.8}
+          strokeDasharray={series === 'gti' ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round" />}
     </G>;
   });
 });
@@ -324,17 +399,14 @@ function SvgRow({ left, right, row, color, leftLabel, rightLabel, ink, leftInk }
   left: number; right: number; row: number; color: string; leftLabel?: string; rightLabel?: string; ink: string; leftInk: string;
 }) {
   return <>
-    <Line x1={left} x2={right} y1={row} y2={row} stroke={color} />
+    <Line x1={left} x2={right} y1={row} y2={row} stroke={color} strokeDasharray="2 4" />
     {leftLabel && <SvgText x={left - 6} y={row + 3} textAnchor="end" fontSize={10} fill={leftInk}>{leftLabel}</SvgText>}
     {rightLabel && <SvgText x={right + 6} y={row + 3} fontSize={10} fill={ink}>{rightLabel}</SvgText>}
   </>;
 }
 
-function SvgColumn({ at, label, line, ink }: { at: number; label: string; line: string; ink: string }) {
-  return <>
-    <Line x1={at} x2={at} y1={pad.top} y2={bottom} stroke={line} strokeDasharray="3 5" />
-    <SvgText x={at} y={bottom + 17} textAnchor="middle" fontSize={10} fill={ink}>{label}</SvgText>
-  </>;
+function SvgColumn({ at, label, ink }: { at: number; label: string; ink: string }) {
+  return <SvgText x={at} y={bottom + 17} textAnchor="middle" fontSize={10} fill={ink}>{label}</SvgText>;
 }
 
 const styles = StyleSheet.create({

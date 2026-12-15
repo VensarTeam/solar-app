@@ -85,7 +85,8 @@ export function projectEquipmentHealth(site: Pick<Site, 'inverterCount' | 'strin
 }
 
 
-// Match the website’s daily trend envelope. Power is kW; irradiance is W/m².
+// Power is kW; irradiance is W/m². Limit the overlay stretch so a low
+// irradiance reading cannot make the power line disappear under a huge axis.
 export const PROJECT_IRRADIANCE_MAX = 1200;
 
 export function projectPowerAxisMax(
@@ -93,20 +94,34 @@ export function projectPowerAxisMax(
   irradianceKeys: readonly ('ghi' | 'gti')[],
   capacityKw: number,
 ) {
-  const keys = irradianceKeys.length ? irradianceKeys : ['gti'] as const;
-  const radiationAt = (point: typeof points[number]) => Math.max(0, ...keys.map((key) => point[key] ?? 0));
-  const peak = Math.max(capacityKw * 0.35, 0, ...points.map(({ power }) => power ?? 0));
+  const capacity = Number.isFinite(capacityKw) ? Math.max(0, capacityKw) : 0;
+  const powerPeak = Math.max(0, ...points.map(({ power }) => power ?? 0));
+  const radiationAt = (point: typeof points[number]) => Math.max(0, ...irradianceKeys.map((key) => point[key] ?? 0));
   const radiationPeak = Math.max(0, ...points.map(radiationAt));
-  const radiationFloor = Math.max(80, radiationPeak * 0.12);
-  let maximum = Math.max(peak / 0.78, capacityKw * PROJECT_IRRADIANCE_MAX / 1000, 1000);
+  const capacityEnvelope = capacity * PROJECT_IRRADIANCE_MAX / 1000;
+  let maximum = Math.max(powerPeak / 0.78, capacityEnvelope, capacity > 0 ? Math.min(1000, capacity * 1.5) : 100);
 
-  for (const point of points) {
-    const radiation = radiationAt(point);
-    if (point.power !== null && point.power > 0 && radiation >= radiationFloor) {
-      maximum = Math.max(maximum, PROJECT_IRRADIANCE_MAX * point.power / radiation * 1.08);
+  // The two series use separate units. A matching reading may align their
+  // curves slightly, but an isolated low irradiance value must not set the scale.
+  const radiationFloor = Math.max(200, radiationPeak * 0.25);
+  if (irradianceKeys.length && radiationPeak >= radiationFloor) {
+    let powerPerRadiation = 0;
+    for (const point of points) {
+      const radiation = radiationAt(point);
+      if (point.power !== null && point.power > 0 && radiation >= radiationFloor) {
+        powerPerRadiation = Math.max(powerPerRadiation, point.power / radiation);
+      }
+    }
+    if (powerPerRadiation > 0) {
+      maximum = Math.max(maximum, Math.min(
+        PROJECT_IRRADIANCE_MAX * powerPerRadiation * 1.08,
+        maximum * 1.25,
+      ));
     }
   }
 
+  // Keep the chart within a capacity-aware envelope, as on the web dashboard.
+  if (capacity > 0) maximum = Math.min(maximum, Math.max(10_000, capacityEnvelope));
   const magnitude = 10 ** Math.floor(Math.log10(maximum));
   const step = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((size) => size >= maximum / magnitude) ?? 10;
   return step * magnitude;

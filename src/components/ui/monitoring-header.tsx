@@ -14,7 +14,7 @@ const solarLandscape = require('@/assets/images/login-solar-dawn.jpg');
 const welcomeEntrance = FadeInUp.duration(280).delay(90).easing(Easing.bezier(0.23, 1, 0.32, 1));
 const quietEntrance = FadeIn.duration(140);
 
-export function MonitoringHeader({ title, subtitle, onBack, onTitlePress, onNotifications, unreadNotificationCount = 0, showWelcome = false }: {
+export function MonitoringHeader({ title, subtitle, onBack, onTitlePress, onNotifications, unreadNotificationCount = 0, showWelcome = false, compactTitle = false }: {
   title: string;
   subtitle?: string;
   onBack?: () => void;
@@ -22,6 +22,7 @@ export function MonitoringHeader({ title, subtitle, onBack, onTitlePress, onNoti
   onNotifications?: () => void;
   unreadNotificationCount?: number;
   showWelcome?: boolean;
+  compactTitle?: boolean;
 }) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
@@ -83,10 +84,12 @@ export function MonitoringHeader({ title, subtitle, onBack, onTitlePress, onNoti
                     <Lineicons icon={ChevronDownStroke} color={theme.primary} size={14} strokeWidth={1.8} />
                   </View>
                 </Pressable>
-              ) : <ThemedText variant={onBack ? 'heading' : 'display'} accessibilityRole="header" style={styles.title}>
+              ) : <ThemedText variant={onBack ? 'heading' : 'display'} accessibilityRole="header"
+                style={[styles.title, compactTitle && styles.compactTitle]}>
                 {title}
               </ThemedText>}
-              {subtitle && <ThemedText variant="label" themeColor="textSecondary">{subtitle}</ThemedText>}
+              {subtitle && <ThemedText variant="label" themeColor="textSecondary"
+                style={compactTitle && styles.compactSubtitle}>{subtitle}</ThemedText>}
             </View>
           )}
         </View>
@@ -118,6 +121,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.72 },
   heading: { gap: Spacing.half, paddingTop: Spacing.compact, paddingBottom: Spacing.comfortable },
   title: { letterSpacing: -0.8 },
+  compactTitle: { fontSize: 30, lineHeight: 36 },
+  compactSubtitle: { fontSize: 13, lineHeight: 18 },
   titleAction: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   titleActionText: { flexShrink: 1 },
   titleChevron: { width: 25, height: 25, borderRadius: Radius.pill, borderWidth: StyleSheet.hairlineWidth,
