@@ -1,0 +1,16 @@
+App name
+Vensar Solar
+
+Short description
+Monitor solar plant power, generation, inverters and alarms.
+
+Full description
+Vensar Solar helps authorised users monitor their solar plants from a single mobile dashboard.
+
+See an overview of connected projects, including plant capacity, current power and energy generation. Open a project to explore generation trends, power and irradiance, inverter performance, grid readings and weather conditions.
+
+Stay informed with an alarm view and notifications for supported events. Data freshness indicators show when readings were last updated.
+
+Switch between assigned projects to check each site's performance while on the move.
+
+Sign-in is available to authorised users with a Vensar Solar account. Readings and features depend on each plant's connected equipment and account permissions.
